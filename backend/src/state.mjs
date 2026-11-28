@@ -183,7 +183,7 @@ export function publicStatus(rows, steam, spotify, env, now, discord = null, gam
   const song = playing && songMetadata(track);
   const music = song ? { ...song, source: pushed ? "appleMusic" : "spotify", expiresAt: track.expiresAt } : null;
   const sleep = rows.last_sleep;
-  const lastSleep = env.PUBLIC_LAST_SLEEP === "true" && sleep?.action === "reading" ?
+  const lastSleep = env.PUBLIC_LAST_SLEEP === "true" && main?.kind === "bedtime" && sleep?.action === "reading" ?
     { startedAt: sleep.startedAt, durationSeconds: sleep.durationSeconds } : null;
   const location = fresh(rows.location, now) ?
     { label: rows.location.label, expiresAt: rows.location.expiresAt } : null;

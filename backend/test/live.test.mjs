@@ -191,7 +191,7 @@ test("bedtime elapsed begins at Focus while an observed stage has its own interv
   assert.equal(status(now + 600_000).sleepStage, undefined);
 });
 
-test("only a completed shared sleep summary appears, survives date rollover, and is independent of bedtime", () => {
+test("a completed sleep summary survives date rollover and is public only while the site shows bedtime", () => {
   const { send, status } = fixture();
   const start = Date.parse("2026-11-21T05:42:00Z");
   const sleep = { startedAt: new Date(start).toISOString(),
@@ -201,16 +201,25 @@ test("only a completed shared sleep summary appears, survives date rollover, and
   assert.equal(status(500).lastSleep, undefined);
   assert.throws(() => send("last_sleep", "reading", 600, { ...sleep, durationSeconds: 100_000 }));
   send("last_sleep", "reading", 1000, sleep);
+  assert.deepEqual(status(2000).lastSleep, { startedAt: start, durationSeconds: sleep.durationSeconds });
   assert.equal(status(2000, { ...env, PUBLIC_LAST_SLEEP: "false" }).lastSleep, undefined);
+  send("riot", "start", 3000, { game: "VALORANT" });
+  assert.equal(status(3000).activity.kind, "gaming");
+  assert.equal(status(3000).lastSleep, undefined);
+  send("riot", "end", 4000);
+  assert.equal(status(4000).activity.kind, "bedtime");
   send("bedtime", "end", 8000);
   assert.equal(status(8000).activity, null);
+  assert.equal(status(8000).lastSleep, undefined);
   const nextDay = 86_400_000;
   assert.equal(send("last_sleep", "reading", nextDay, { ...sleep, endedAt: new Date(start + 7.8 * 3_600_000).toISOString() }), false);
+  send("bedtime", "start", nextDay);
   const summary = status(nextDay).lastSleep;
   assert.deepEqual(summary, { startedAt: start, durationSeconds: sleep.durationSeconds });
   assert.deepEqual(lastSleepLines(summary, base + nextDay), {
     total: "Last sleep · 7 h 34 min", start: "Fell asleep Fri at 11:42 PM"
   });
+  assert.equal(status(nextDay + 720 * 60_000).lastSleep, undefined);
   send("last_sleep", "end", nextDay + 1);
   assert.equal(status(nextDay + 1).lastSleep, undefined);
 });

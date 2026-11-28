@@ -242,21 +242,6 @@ nav a:hover,.footer-row a:hover,.text-link:hover {
   margin-bottom: .65rem;
 }
 
-.last-sleep {
-  margin-top: 1rem;
-  padding-top: .7rem;
-  border-top: 1px solid var(--edge);
-}
-
-.last-sleep h2 {
-  font-size: .9rem;
-  font-weight: 700;
-}
-
-.profile-info .last-sleep p {
-  font-size: .82rem;
-}
-
 .activity-card {
   background: #e2eaf0;
 }
@@ -394,10 +379,24 @@ canvas {
   font-size: .78rem;
 }
 
+.last-sleep,
 .music-line {
   margin: 0 1.3rem .9rem;
   border-top: 1px solid #a6b6bf;
   padding-top: .65rem;
+}
+
+.last-sleep h2 {
+  font-size: .9rem;
+  font-weight: 700;
+}
+
+.last-sleep p {
+  font: .82rem/1.45 var(--mono);
+  color: #354957;
+}
+
+.music-line {
   overflow-wrap: anywhere;
 }
 

@@ -98,7 +98,7 @@ function render() {
   byId("last-update").hidden = Boolean(demo);
   textAt("last-update", lastUpdateLine(lastUpdatedAt, now) || "Last update —");
   updateHeart(snapshot.heart, now);
-  const sleep = lastSleepLines(snapshot.lastSleep, now);
+  const sleep = bedtime && !demo ? lastSleepLines(snapshot.lastSleep, now) : null;
   byId("last-sleep").hidden = !sleep;
   textAt("last-sleep-total", sleep?.total ?? "");
   textAt("last-sleep-start", sleep?.start ?? "");
