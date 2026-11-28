@@ -1,6 +1,7 @@
 import { applyEvent, EventError, publicStatus } from "./state.mjs";
 import { Providers } from "./providers.mjs";
 import { saveHealthSummary } from "./health.mjs";
+import { QQMusic } from "./qqmusic.mjs";
 
 const json = (body, status = 200, headers = {}) => Response.json(body, {
   status, headers: { "Cache-Control": "no-store", ...headers }
@@ -31,14 +32,18 @@ export class StatusRoom {
     this.env = env;
     this.storage = ctx.storage;
     this.providers = new Providers(env, ctx.storage);
+    this.qqMusic = new QQMusic(env, ctx.storage);
+  }
+  async alarm() {
+    await this.qqMusic.refresh();
   }
   async fetch(request) {
     if (request.method === "GET") {
-      const [discord, steam, spotify] = await Promise.all([
-        this.providers.discord(), this.providers.steam(), this.providers.spotify()
+      const [discord, steam, spotify, qqMusic] = await Promise.all([
+        this.providers.discord(), this.providers.steam(), this.providers.spotify(), this.qqMusic.selection()
       ]);
       const rows = await this.storage.get("sources") || {};
-      const status = publicStatus(rows, steam, spotify, this.env, Date.now(), discord, this.providers.gameUpdatedAt);
+      const status = publicStatus(rows, steam, spotify, this.env, Date.now(), discord, this.providers.gameUpdatedAt, qqMusic);
       return json(status, 200, publicHeaders);
     }
     try {

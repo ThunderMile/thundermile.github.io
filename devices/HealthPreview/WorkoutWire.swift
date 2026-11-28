@@ -1,7 +1,7 @@
 import Foundation
 
 enum WorkoutKind: String, CaseIterable, Codable, Sendable {
-    case running, swimming, strength, badminton
+    case running, swimming, strength, badminton, workout
     case jumpRope = "jump_rope"
 }
 

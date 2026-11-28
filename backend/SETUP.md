@@ -4,32 +4,56 @@ The GitHub Pages homepage reads the [shared status](https://mile-portfolio-statu
 
 ## Apple Watch Workout automations
 
-Start and end workouts in Apple's built-in **Workout** app. The existing automations update the fox and elapsed-since-start timer. Apple Fitness records the workout as usual. Keep the working automations installed. For a new setup, use the same contract below.
+Start and end workouts in Apple's built-in **Workout** app. Apple Fitness records them as usual. The supported way to supply the active workout type to the site is a Shortcuts trigger filtered by type and a preset on the Health Preview action. HealthKit's session recovery and mirroring apply to an app's own workout sessions. [Apple workout recovery](https://developer.apple.com/documentation/healthkit/hkhealthstore/recoveractiveworkoutsession(completion:)) · [Apple Watch Workout triggers](https://support.apple.com/guide/shortcuts/event-triggers-apd932ff833f/ios)
 
-1. Open **Shortcuts** and edit the start shortcut. In **Get Contents of URL**, set the URL to `https://mile-portfolio-status.thundermile.workers.dev/api/events` and the method to **POST**. If a **URL** action feeds the request, edit that action.
-2. Expand **Headers**, set `Content-Type` to `application/json`, then add `Authorization` with the value `Bearer ` followed by your private production token. The space after `Bearer` is required. Keep this value in your private Shortcut or password manager.
-3. Repeat for the end shortcut. If both automations call a single sender, update that sender once. Keep the existing **JSON** body and timezone-bearing `at`. Select the workout on your Watch as usual.
+1. In iPhone **Shortcuts → Automation**, tap **+** and add the **Apple Watch Workout** trigger from the **Automation** category. Set the workout type and **Is Started**. Leave **Automation** on in the trigger's expanded settings, or select **Run Immediately** if your iOS version offers that option.
+2. Add the **Health Preview → Start Workout** action and tap its type parameter to select the preset below. Save and repeat for each additional type. Where needed, use the shortcut's **Info → Privacy → Allow Running When Locked**. [Apple's automation setup](https://support.apple.com/guide/shortcuts/add-automations-apdfbdbd7123/ios)
+3. Reuse **Local Run** for **Running** and **Local End** for **Any Workout → Is Ended → Health Preview → End Workout**. Those shortcuts use the origin and token saved in Health Preview. Keep the existing **Running-web** setup until you have confirmed a native Watch start and end on the public page.
+
+| Watch trigger filter | Health Preview preset |
+|---|---|
+| Running | Running |
+| Traditional Strength Training and Functional Strength Training | Strength Training |
+| Swimming | Swimming |
+| Jump Rope | Jump Rope |
+| Badminton | Badminton |
+| Any Workout (optional fallback) | Generic Workout |
+
+The generic fallback displays **Workout**. When both start automations fire within 30 seconds, a specific type can refine the generic start, and the specific label takes priority. The iPhone start and end triggers drive elapsed-since-start time, including pauses.
+
+### Existing POST shortcuts
+
+The production destination is `https://mile-portfolio-status.thundermile.workers.dev/api/events`. In **Get Contents of URL**, use **POST** and **JSON**, with `Content-Type: application/json` and `Authorization` set to `Bearer ` followed by the private write token. Preserve the timezone in `at` and reuse the same timestamp on retry.
 
 | Event | Fields |
 |---|---|
 | Workout start | `source=workout`, `action=start`, `kind`, `at` |
 | Workout end | `source=workout`, `action=end`, `at`. An existing `kind` field is accepted. |
 
-Supported kinds are `running`, `swimming`, `strength`, `jump_rope` and `badminton`. An accepted event returns `{"applied":true}`. A duplicate or older event returns `{"applied":false}`. Retry the same timestamp after a network failure.
-
-For a separate local app-action test, create **Shortcuts → Automation → Apple Watch Workout** with a single **Workout Type** and **Starts → Run Immediately**. Add **Health Preview → Start Workout** with that type selected. For the end, use **Any Workout → Ends → Run Immediately → Health Preview → End Workout**. The existing POST automations can run alongside these test automations. The local actions use the app's saved backend and token. The start and end triggers do not report pause or active running distance.
+Supported kinds are `running`, `swimming`, `strength`, `jump_rope`, `badminton` and `workout`. An accepted event returns `{"applied":true}`. A duplicate or older event returns `{"applied":false}`.
 
 ## iPhone Health Preview
 
-Open `devices/HealthPreview.xcodeproj` in Xcode and select the `HealthPreview` scheme. In **Health Preview → Sync Settings**, save the HTTPS Worker origin and the private write token. The iPhone stores both in Keychain. The optional **Start Workout** and **End Workout** app actions use the same event format as the existing POST actions. For Sleep Focus automations, use **Start Bedtime** when Sleep turns on and **End Bedtime** when it turns off.
+Open `devices/HealthPreview.xcodeproj` in Xcode and select the `HealthPreview` scheme. In **Health Preview → Sync Settings**, save the HTTPS Worker origin and the private write token. The iPhone stores both in Keychain.
 
 Turn on **Share Apple Music** in **Sync Settings** and allow **Media & Apple Music** access. Health Preview reads the built-in Music player's playback state and current track. While the app is active, it reports playback changes and refreshes a playing track about every 30 seconds. A playing observation with both title and artist displays **Now playing · Title — Artist**. Pause or stop clears it on the next successful poll. The Worker and browser expire it 90 seconds after the original observation, including when iOS suspends Health Preview.
 
-The same row supports **Recently played · Title — Artist** from a separately cached, verified QQ Music record. Live QQ history is disabled. Tencent documents song history with `describeRecentPlay({ Type: 2, UpdateTime: 0 })` and authorizes users through its IoT panel and mini program. Access from this Worker to ordinary iPhone QQ Music playback has not been verified. With no verified QQ track or usable Apple Music observation, the row stays hidden. [Tencent’s music SDK](https://cloud.tencent.com/document/product/1081/67456)
+When Apple Music has no fresh playing track, the same row shows **Played today · Title — Artist**. The Worker uses its `QQMUSIC_API_KEY` secret to fetch QQ Music Skills' daily report every 15 minutes. It caches the report and rotates one distinct song across visitors every five minutes. The report day rolls over at midnight in China (UTC+8). With no songs from the new day, the row stays hidden until the report has a usable song. [Tencent's daily report](https://github.com/tencentmusic/qqmusic-skills/blob/main/qqmusic/me.md)
 
-The heart is independent of the fox activity. **Share heart rate** in the iPhone app and `PUBLIC_HEART_RATE=true` on the Worker enable display of recent authorized Apple Watch samples from the iPhone's HealthKit store. The app waits for Watch readings through HealthKit. The page shows the latest sample for up to 20 minutes from its original measurement time, allowing for variable background sampling intervals. **Last update** includes the latest shared heart measurement time. After expiry, the placeholder is `♡ --`. [Apple Watch sampling](https://support.apple.com/en-lamr/120277)
+The heart is independent of the fox activity. **Share heart rate** in the iPhone app and `PUBLIC_HEART_RATE=true` on the Worker enable display of recent authorized Apple Watch samples from the iPhone's HealthKit store. The page displays a sample for up to 20 minutes from its original measurement time and includes that time in **Last update**. After expiry, it shows a stationary `♥ --`. HealthKit determines when Watch readings reach the iPhone and when the app may read them. The app queues the reading for retry if transport fails and checks again when protected data becomes available after unlock. [Apple Watch sampling](https://support.apple.com/en-lamr/120277) · [HealthKit background delivery](https://developer.apple.com/documentation/healthkit/hkhealthstore/enablebackgrounddelivery(for:frequency:withcompletion:))
 
-Sleep Focus supplies the bedtime clock. **Share observed sleep stages** and `PUBLIC_SLEEP_STAGE=true` enable separately timestamped Watch observations for up to two minutes after the interval ends. The app's **Sync Saved Run** and **Sync Last Sleep** send private summaries to `POST /api/health/summaries`. Automatic summary sync is off by default and uses HealthKit background delivery on physical iPhone when enabled.
+To confirm a background delivery, keep the app in the background and watch the measurement and receipt times, then repeat with the phone locked. A new measurement timestamp and a corresponding receipt before the app is reopened prove that exact sample reached the Worker. The visible page polls every 12 seconds.
+
+```sh
+curl -fsS https://mile-portfolio-status.thundermile.workers.dev/api/status |
+  jq '.heart | if . then {measuredAt, receivedAt} | map_values(if . then (. / 1000 | todateiso8601) else null end) else null end'
+```
+
+### Sleep Focus and Last sleep
+
+In iPhone **Shortcuts → Automation**, create a trigger for the **Sleep** Focus turning on and add **Health Preview → Start Bedtime**. Create a second for the Sleep Focus turning off with **Health Preview → End Bedtime**, and leave both automations enabled. If your setup uses only Sleep Schedule, use **Sleep → Bedtime Begins → Start Scheduled Sleep** and **Sleep → Waking Up → End Bedtime**. The end action clears the status, with a 12-hour expiry if it fails to arrive.
+
+In **Health Preview → Sync Settings**, turn on **Share last sleep** and grant sleep read access. The site shows the latest completed main sleep using the actual first asleep time and merged asleep duration. The app prefers Watch samples, excludes recorded awake and in-bed-only intervals, and picks the longest completed session on the latest day with a main sleep. A candidate needs at least two hours asleep and a 90-minute gap after the last related observation. Times on the site use Central Time. **Sync Saved Run** and **Sync Last Sleep** continue to send private summaries to `POST /api/health/summaries`.
 
 ### Physical device preview
 
@@ -54,4 +78,4 @@ From `backend`, run `node preview.mjs --ephemeral` and open `http://127.0.0.1:87
 
 From `backend`, run `pnpm install --frozen-lockfile`, `pnpm test`, then `pnpm preview` using Node 24. The desktop preview is [http://127.0.0.1:8768/](http://127.0.0.1:8768/). Private preview state stays under the ignored `.preview-data` directory.
 
-Production uses Cloudflare Workers with a SQLite-backed Durable Object, the configured Lanyard account, and `MUSIC_PROVIDER=push`. To share heart rate on the public site, select the production backend and turn on **Share heart rate** in Health Preview. The Worker accepts two independently managed secrets: `WRITE_TOKEN` for existing shortcuts and `IPHONE_WRITE_TOKEN` for Health Preview. Save the iPhone token using **Sync Settings**. To deploy a reviewed change, run `pnpm exec wrangler login` followed by `pnpm deploy` in `backend`. Set each secret privately with `pnpm exec wrangler secret put` and its binding name. The public URL in `assets/profile-config.mjs` points the Pages frontend at this Worker. GitHub Pages publishes the repository root of `main`.
+Production uses Cloudflare Workers with a SQLite-backed Durable Object, the configured Lanyard account, and `MUSIC_PROVIDER=push`. The Worker uses `WRITE_TOKEN` for existing shortcuts, `IPHONE_WRITE_TOKEN` for Health Preview, and `QQMUSIC_API_KEY` for the Tencent report. Set each secret privately with `pnpm exec wrangler secret put` and its binding name. To deploy a reviewed change, use `pnpm exec wrangler login` followed by `pnpm exec wrangler deploy --keep-vars` in `backend`. GitHub Pages publishes the repository root of `main`, and `assets/profile-config.mjs` points the frontend at the production Worker.

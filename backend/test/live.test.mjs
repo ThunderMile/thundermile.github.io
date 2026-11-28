@@ -2,16 +2,16 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { applyEvent, publicStatus } from "../src/state.mjs";
 import { saveHealthSummary } from "../src/health.mjs";
-import { bedtimeLine, heartAt, lastUpdateLine, musicLine, sleepObservation, workoutLine } from "../../assets/activity-display.mjs";
+import { bedtimeLine, heartAt, lastSleepLines, lastUpdateLine, musicLine, sleepObservation, workoutLine } from "../../assets/activity-display.mjs";
 
 const base = Date.parse("2026-11-24T04:00:00Z");
 const iso = offset => new Date(base + offset).toISOString();
-const env = { PUBLIC_HEART_RATE: "true", PUBLIC_SLEEP_STAGE: "true", MUSIC_PROVIDER: "push" };
+const env = { PUBLIC_HEART_RATE: "true", PUBLIC_LAST_SLEEP: "true", PUBLIC_SLEEP_STAGE: "true", MUSIC_PROVIDER: "push" };
 function fixture() {
   const rows = {};
   const send = (source, action, offset, extra = {}) =>
     applyEvent(rows, { source, action, at: iso(offset), ...extra }, env, base + offset);
-  const status = (offset, options = env) => publicStatus(rows, null, null, options, base + offset);
+  const status = (offset, options = env, recent = null) => publicStatus(rows, null, null, options, base + offset, null, null, recent);
   return { rows, send, status };
 }
 
@@ -46,35 +46,33 @@ test("Apple Music observations render beside activity, clear and expire at the s
   assert.equal(line(130000), "");
 });
 
-test("one music row falls back to independent verified QQ history on stop, missing metadata and expiry", () => {
-  const { rows, send, status } = fixture();
+test("one music row falls back to the independent QQ daily rotation on stop, missing metadata and expiry", () => {
+  const { send, status } = fixture();
   const line = (snapshot, at) => musicLine(snapshot.music, base + at, snapshot.recentQQMusic);
   send("riot", "start", 0, { game: "VALORANT" });
   assert.equal(line(status(1), 1), "");
-  const recent = { track: "QQ fixture", artist: "QQ artist" };
-  rows.qqRecent = { ...recent, verified: false };
+  const recent = { track: "QQ fixture", artist: "QQ artist", expiresAt: base + 96_000 };
   assert.equal(status(1).recentQQMusic, undefined);
-  assert.throws(() => send("qqRecent", "start", 1, { ...recent, verified: true }));
-  rows.qqRecent.verified = true;
-  assert.deepEqual(status(1).recentQQMusic, recent);
-  const fallback = "Recently played · QQ fixture — QQ artist";
-  assert.equal(line(status(1), 1), fallback);
+  assert.throws(() => send("qqRecent", "start", 1, recent));
+  const withQQ = offset => status(offset, env, recent);
+  assert.deepEqual(withQQ(1).recentQQMusic, recent);
+  const fallback = "Played today · QQ fixture — QQ artist";
+  assert.equal(line(withQQ(1), 1), fallback);
   const apple = { track: "Apple fixture", artist: "Apple artist" };
   send("music", "start", 1000, apple);
-  assert.equal(line(status(1000), 1000), "Now playing · Apple fixture — Apple artist");
+  assert.equal(line(withQQ(1000), 1000), "Now playing · Apple fixture — Apple artist");
   assert.equal(status(1000).activity.kind, "gaming");
   send("music", "end", 2000);
-  assert.equal(line(status(2000), 2000), fallback);
+  assert.equal(line(withQQ(2000), 2000), fallback);
   send("music", "start", 3000, apple);
-  const cached = status(3000);
+  const cached = withQQ(3000);
   assert.equal(line(cached, 92999), "Now playing · Apple fixture — Apple artist");
   assert.equal(line(cached, 93000), fallback);
-  assert.equal(line(status(93000), 93000), fallback);
+  assert.equal(line(withQQ(93000), 93000), fallback);
   send("music", "start", 94000, apple);
   send("music", "start", 95000, { track: "Incomplete", artist: " " });
-  assert.equal(line(status(95000), 95000), fallback);
-  rows.qqRecent.artist = "";
-  assert.equal(line(status(95001), 95001), "");
+  assert.equal(line(withQQ(95000), 95000), fallback);
+  assert.equal(line(withQQ(96000), 96000), "");
 });
 
 test("native Workout Shortcut starts the requested fox and elapsed timer, then restores gaming", () => {
@@ -109,6 +107,24 @@ test("retired companion rows and packets cannot override native Workout Shortcut
   assert.equal(status(12_000).activity, null);
 });
 
+test("native type filters can refine a generic start without resetting its clock or reviving an ended workout", () => {
+  const { send, status } = fixture();
+  send("workout", "start", 5500, { kind: "other" });
+  assert.equal(status(5500).activity.label, "Workout");
+  assert.equal(send("workout", "start", 6000, { kind: "Traditional Strength Training", at: iso(5000) }), true);
+  assert.equal(status(6000).activity.label, "Strength Training");
+  assert.equal(status(6000).activity.timer.startedAt, base + 5000);
+  assert.equal(send("workout", "start", 7000, { kind: "workout" }), false);
+  send("workout", "end", 9000);
+  assert.equal(send("workout", "start", 9500, { kind: "Functional Strength Training", at: iso(8000) }), false);
+  assert.equal(status(9500).activity, null);
+  send("workout", "start", 10_000, { kind: "workout" });
+  assert.equal(send("workout", "start", 11_000, { kind: "strength", at: iso(8000) }), false);
+  assert.equal(send("workout", "start", 12_000, { kind: "Functional Strength Training" }), true);
+  assert.equal(status(12_000).activity.kind, "strength");
+  assert.equal(status(12_000).activity.timer.startedAt, base + 10_000);
+});
+
 test("heart samples retain the original measured-at time across mode switches, replays and expiry", () => {
   const { send, status } = fixture();
   assert.equal(heartAt(status(0).heart, base), null);
@@ -121,6 +137,7 @@ test("heart samples retain the original measured-at time across mode switches, r
   send("heart", "reading", 2000, { bpm: 148, measuredAt: iso(1800) });
   const fresh = status(2200).heart;
   assert.equal(fresh.measuredAt, base + 1800);
+  assert.equal(fresh.receivedAt, base + 2000);
   const expiry = base + 1800 + 20 * 60_000;
   assert.equal(fresh.expiresAt, expiry);
   assert.equal(status(2200).lastUpdatedAt, fresh.measuredAt);
@@ -133,6 +150,7 @@ test("heart samples retain the original measured-at time across mode switches, r
   assert.equal(status(42_000).heart.bpm, 148);
   assert.equal(status(42_000).lastUpdatedAt, base + 41_000);
   assert.equal(status(61_800).heart.expiresAt, expiry);
+  assert.equal(status(61_800).heart.receivedAt, fresh.receivedAt);
   assert.equal(heartAt(fresh, expiry - 1), fresh);
   assert.equal(heartAt(fresh, expiry), null);
   assert.equal(status(expiry).heart, null);
@@ -171,6 +189,30 @@ test("bedtime elapsed begins at Focus while an observed stage has its own interv
     stage: "Core", startedAt: iso(now - 60_000), endedAt: iso(now)
   });
   assert.equal(status(now + 600_000).sleepStage, undefined);
+});
+
+test("only a completed shared sleep summary appears, survives date rollover, and is independent of bedtime", () => {
+  const { send, status } = fixture();
+  const start = Date.parse("2026-11-21T05:42:00Z");
+  const sleep = { startedAt: new Date(start).toISOString(),
+    endedAt: new Date(start + 8 * 3_600_000).toISOString(), durationSeconds: (7 * 60 + 34) * 60 };
+  send("bedtime", "start", 500, { signal: "schedule" });
+  assert.equal(status(500).activity.label, "Scheduled sleep");
+  assert.equal(status(500).lastSleep, undefined);
+  assert.throws(() => send("last_sleep", "reading", 600, { ...sleep, durationSeconds: 100_000 }));
+  send("last_sleep", "reading", 1000, sleep);
+  assert.equal(status(2000, { ...env, PUBLIC_LAST_SLEEP: "false" }).lastSleep, undefined);
+  send("bedtime", "end", 8000);
+  assert.equal(status(8000).activity, null);
+  const nextDay = 86_400_000;
+  assert.equal(send("last_sleep", "reading", nextDay, { ...sleep, endedAt: new Date(start + 7.8 * 3_600_000).toISOString() }), false);
+  const summary = status(nextDay).lastSleep;
+  assert.deepEqual(summary, { startedAt: start, durationSeconds: sleep.durationSeconds });
+  assert.deepEqual(lastSleepLines(summary, base + nextDay), {
+    total: "Last sleep · 7 h 34 min", start: "Fell asleep Fri at 11:42 PM"
+  });
+  send("last_sleep", "end", nextDay + 1);
+  assert.equal(status(nextDay + 1).lastSleep, undefined);
 });
 
 test("coarse location is independent of activity, skips out-of-order updates and expires", () => {

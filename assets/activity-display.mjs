@@ -1,5 +1,6 @@
 const twoDigits = value => String(value).padStart(2, "0");
 const clock = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/Chicago" });
+const sleepWeekday = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "America/Chicago" });
 
 export function workoutLine(timer, now) {
   const ms = timer.accruedMs + (timer.paused ? 0 : Math.max(0, now - timer.since));
@@ -24,9 +25,20 @@ export function heartAt(sample, now) {
 
 export function musicLine(music, now, recentQQMusic) {
   const playing = music?.source === "appleMusic" && music.expiresAt > now && music.track && music.artist;
-  const song = playing ? music : recentQQMusic;
+  const song = playing ? music : (recentQQMusic?.expiresAt > now ? recentQQMusic : null);
   if (!song?.track || !song.artist) return "";
-  return (playing ? "Now playing · " : "Recently played · ") + song.track + " — " + song.artist;
+  return (playing ? "Now playing · " : "Played today · ") + song.track + " — " + song.artist;
+}
+
+export function lastSleepLines(sleep, now) {
+  if (!Number.isFinite(sleep?.startedAt) || sleep.startedAt > now ||
+      !Number.isSafeInteger(sleep.durationSeconds) || sleep.durationSeconds <= 0) return null;
+  const minutes = Math.floor(sleep.durationSeconds / 60);
+  const hours = Math.floor(minutes / 60);
+  return {
+    total: `Last sleep · ${hours ? hours + " h " : ""}${minutes % 60} min`,
+    start: `Fell asleep ${sleepWeekday.format(sleep.startedAt)} at ${clock.format(sleep.startedAt)}`
+  };
 }
 
 export function bedtimeLine(startedAt, now) {

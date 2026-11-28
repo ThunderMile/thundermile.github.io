@@ -31,6 +31,7 @@ const runtime = new Miniflare({
   bindings: { WRITE_TOKEN: token,
     ...((!ephemeral || device) && { LANYARD_USER_ID: "1002637103991111802" }),
     VIDEO_APPS: '["Preview Video","Bilibili"]', PUBLIC_HEART_RATE: process.env.PUBLIC_HEART_RATE === "true" ? "true" : "false",
+    PUBLIC_LAST_SLEEP: process.env.PUBLIC_LAST_SLEEP === "true" ? "true" : "false",
     PUBLIC_SLEEP_STAGE: process.env.PUBLIC_SLEEP_STAGE === "true" ? "true" : "false", MUSIC_PROVIDER: "push" }
 });
 await runtime.ready;

@@ -242,6 +242,21 @@ nav a:hover,.footer-row a:hover,.text-link:hover {
   margin-bottom: .65rem;
 }
 
+.last-sleep {
+  margin-top: 1rem;
+  padding-top: .7rem;
+  border-top: 1px solid var(--edge);
+}
+
+.last-sleep h2 {
+  font-size: .9rem;
+  font-weight: 700;
+}
+
+.profile-info .last-sleep p {
+  font-size: .82rem;
+}
+
 .activity-card {
   background: #e2eaf0;
 }
@@ -307,7 +322,6 @@ nav a:hover,.footer-row a:hover,.text-link:hover {
 
 .pixel-heart {
   --heart-shape: polygon(0 16.67%,14.29% 16.67%,14.29% 0,42.86% 0,42.86% 16.67%,57.14% 16.67%,57.14% 0,85.71% 0,85.71% 16.67%,100% 16.67%,100% 50%,85.71% 50%,85.71% 66.67%,71.43% 66.67%,71.43% 83.33%,57.14% 83.33%,57.14% 100%,42.86% 100%,42.86% 83.33%,28.57% 83.33%,28.57% 66.67%,14.29% 66.67%,14.29% 50%,0 50%);
-  position: relative;
   width: 14px;
   height: 12px;
   background: currentColor;
@@ -315,17 +329,8 @@ nav a:hover,.footer-row a:hover,.text-link:hover {
   font-size: 0;
 }
 
-.pixel-heart::after {
-  content: "";
-  position: absolute;
-  inset: 2px;
-  background: var(--heart-surface);
-  clip-path: var(--heart-shape);
-}
-
 .scene-heart.heart-fresh { color: #a52243; }
 .heart-fresh .pixel-heart { animation: heart-beat var(--beat-duration) ease-out infinite; }
-.heart-fresh .pixel-heart::after { display: none; }
 .motion-stopped .heart-fresh .pixel-heart { animation: none; }
 
 @keyframes heart-beat {

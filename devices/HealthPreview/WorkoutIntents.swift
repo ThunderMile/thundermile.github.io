@@ -8,7 +8,8 @@ extension WorkoutKind: AppEnum {
         .swimming: "Swimming",
         .strength: "Strength Training",
         .jumpRope: "Jump Rope",
-        .badminton: "Badminton"
+        .badminton: "Badminton",
+        .workout: "Generic Workout"
     ]
 }
 
@@ -82,6 +83,16 @@ struct EndBedtimeIntent: AppIntent {
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let result = try await UploadService.shared.sendActivity(.bedtime, .end)
+        return .result(dialog: "\(result.message)")
+    }
+}
+
+struct StartScheduledSleepIntent: AppIntent {
+    static let title: LocalizedStringResource = "Start Scheduled Sleep"
+    static let openAppWhenRun = false
+
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        let result = try await UploadService.shared.sendActivity(.bedtime, .start, signalKind: "schedule")
         return .result(dialog: "\(result.message)")
     }
 }

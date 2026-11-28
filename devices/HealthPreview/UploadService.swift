@@ -169,6 +169,7 @@ private struct BackendQueue: Codable {
     var lastWorkoutMillis: Int64 = 0
     var latestSignals: [ActivitySource: Date] = [:]
     var latestLocation: ActivitySignal?
+    var latestSharedSleep: ActivitySignal?
 }
 
 private final class RejectRedirects: NSObject, URLSessionTaskDelegate {
@@ -287,10 +288,12 @@ actor UploadService {
         return try await attempt(id, at: origin)
     }
 
-    func sendActivity(_ source: ActivitySource, _ action: WorkoutAction, app: String? = nil) async throws -> UploadOutcome {
+    func sendActivity(_ source: ActivitySource, _ action: WorkoutAction, app: String? = nil,
+                      signalKind: String? = nil) async throws -> UploadOutcome {
         let origin = try requireOrigin()
         var signal = ActivitySignal(source: source, action: action.rawValue, at: .now)
         signal.app = app
+        signal.signal = signalKind
         let id = try updateQueue(origin) { queue in
             let job = UploadJob(at: signal.at, payload: .signal(signal))
             queue.jobs.append(job)
@@ -316,7 +319,7 @@ actor UploadService {
     }
 
     private func appendSignal(_ signal: ActivitySignal, to queue: inout BackendQueue) {
-        let measured = signal.measuredAt ?? signal.endedAt ?? signal.at
+        let measured = signal.source == .lastSleep ? signal.at : (signal.measuredAt ?? signal.endedAt ?? signal.at)
         if let latest = queue.latestSignals[signal.source], measured <= latest { return }
         if signal.source == .location {
             if let last = queue.latestLocation, last.action == signal.action,
@@ -324,7 +327,13 @@ actor UploadService {
                signal.at.timeIntervalSince(last.at) < 43_200 { return }
             queue.latestLocation = signal
         }
-        if signal.source == .location || signal.source == .music {
+        if signal.source == .lastSleep {
+            if let last = queue.latestSharedSleep, last.action == signal.action,
+               last.startedAt == signal.startedAt, last.endedAt == signal.endedAt,
+               last.durationSeconds == signal.durationSeconds { return }
+            queue.latestSharedSleep = signal
+        }
+        if [.location, .music, .heart, .lastSleep].contains(signal.source) {
             queue.jobs.removeAll { job in
                 if case .signal(let old) = job.payload { return old.source == signal.source }
                 return false
@@ -375,7 +384,7 @@ actor UploadService {
         return try readQueues()[origin]?.jobs.compactMap(\.retry.due).min()
     }
 
-    func flush(force: Bool = false) async throws {
+    func flush(force: Bool = false, maximumUploads: Int = .max, preferredSource: ActivitySource? = nil) async throws {
         if force {
             let origin = try requireOrigin()
             try updateQueue(origin) { queue in
@@ -386,9 +395,17 @@ actor UploadService {
         flushing = true
         defer { flushing = false }
 
-        while !Task.isCancelled, let configuration = try BackendKeychain.load() {
+        var uploadsRemaining = maximumUploads
+        while uploadsRemaining > 0, !Task.isCancelled, let configuration = try BackendKeychain.load() {
             let origin = configuration.origin.absoluteString
-            guard let job = try readQueues()[origin]?.jobs.first(where: { ($0.retry.due ?? .distantFuture) <= .now }) else { return }
+            let ready = try readQueues()[origin]?.jobs.filter { ($0.retry.due ?? .distantFuture) <= .now } ?? []
+            let preferred = preferredSource.flatMap { source in
+                ready.first { job in
+                    if case .signal(let signal) = job.payload { return signal.source == source }
+                    return false
+                }
+            }
+            guard let job = preferred ?? ready.first else { return }
             let summary = job.payload.summary
             if job.automatic, let summary, !HealthSyncPreferences.isEnabled(summary.kind, for: origin) {
                 try updateQueue(origin) { $0.jobs.removeAll { $0.id == job.id } }
@@ -397,13 +414,16 @@ actor UploadService {
             if case .signal(let signal) = job.payload {
                 let musicStart = signal.source == .music && signal.action == "start"
                 let sharingOff = !ActivityPreferences.isEnabled(signal.source, for: origin)
+                let staleHeart = signal.source == .heart && signal.action == "reading" &&
+                    signal.measuredAt.map { Date.now.timeIntervalSince($0) >= 20 * 60 } == true
                 if (signal.action == "reading" && sharingOff) ||
-                    (musicStart && (sharingOff || Date.now.timeIntervalSince(signal.at) >= MusicSharing.lifetime)) {
+                    staleHeart || (musicStart && (sharingOff || Date.now.timeIntervalSince(signal.at) >= MusicSharing.lifetime)) {
                     try updateQueue(origin) { $0.jobs.removeAll { $0.id == job.id } }
                     continue
                 }
             }
 
+            uploadsRemaining -= 1
             do {
                 try await client.send(job, to: configuration)
             } catch {

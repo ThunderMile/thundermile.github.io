@@ -5,6 +5,7 @@ import { mkdtemp, mkdir, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Miniflare, createFetchMock } from "miniflare";
+import { setTimeout as delay } from "node:timers/promises";
 
 test("Worker authentication, concurrent source updates, restart persistence and public redaction", async () => {
   const base = fileURLToPath(new URL("../", import.meta.url));
@@ -82,5 +83,38 @@ test("Worker runtime fetches Lanyard and publishes only the game label", async (
   } finally {
     await runtime.dispose();
     await fetchMock.close();
+  }
+});
+
+test("the Worker alarm fetches the QQ daily report once and publishes the same single song to visitors", async () => {
+  const mock = createFetchMock();
+  mock.disableNetConnect();
+  mock.get("https://a.y.qq.com").intercept({ method: "POST", path: "/me/report",
+    headers: { authorization: "Bearer dummy-test-key" } })
+    .reply(200, { dayData: { songListen: [{ songName: "Fixture track", singerName: "Fixture artist", songMid: "unshared" }] } });
+  const src = fileURLToPath(new URL("../src/", import.meta.url));
+  const runtime = new Miniflare({
+    modules: true, modulesRoot: src, scriptPath: join(src, "worker.mjs"), host: "127.0.0.1",
+    compatibilityDate: "2026-03-01", durableObjects: { ROOM: { className: "StatusRoom", useSQLite: true } },
+    bindings: { QQMUSIC_API_KEY: "dummy-test-key" }, fetchMock: mock
+  });
+  const read = async () => {
+    const response = await runtime.dispatchFetch("http://local/api/status");
+    assert.equal(response.status, 200);
+    return (await response.json()).recentQQMusic;
+  };
+  try {
+    let song;
+    for (let attempt = 0; attempt < 50 && !song; attempt += 1) {
+      song = await read();
+      if (!song) await delay(100);
+    }
+    assert.deepEqual(song, { track: "Fixture track", artist: "Fixture artist", expiresAt: song?.expiresAt });
+    assert(song.expiresAt > Date.now());
+    assert.deepEqual(await Promise.all([read(), read()]), [song, song]);
+    mock.assertNoPendingInterceptors();
+  } finally {
+    await runtime.dispose();
+    await mock.close();
   }
 });

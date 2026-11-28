@@ -1,6 +1,6 @@
 import { statusUrl, schedule } from "./profile-config.mjs?v=20261124";
 import { scheduledClass } from "./schedule.mjs?v=20261124";
-import { bedtimeLine, heartAt, lastUpdateLine, musicLine, sleepObservation, workoutLine } from "./activity-display.mjs?v=20261125";
+import { bedtimeLine, heartAt, lastSleepLines, lastUpdateLine, musicLine, sleepObservation, workoutLine } from "./activity-display.mjs?v=20261128";
 
 const byId = id => document.getElementById(id);
 const canvas = byId("character");
@@ -12,9 +12,9 @@ const wifiPreview = location.protocol === "http:" && /^\d+(?:\.\d+){3}$/.test(lo
 const endpoint = local || wifiPreview ? "/api/status" : statusUrl;
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 const labels = { idle: "Idle", class: "On my schedule · Example course", running: "Running",
-  swimming: "Swimming", strength: "Strength training", jump_rope: "Jumping rope", badminton: "Badminton",
+  swimming: "Swimming", strength: "Strength Training", jump_rope: "Jump Rope", badminton: "Badminton", workout: "Workout",
   gaming: "Playing · Example game", video: "On Preview Video", bedtime: "Bedtime" };
-const workouts = ["running", "swimming", "strength", "jump_rope", "badminton"];
+const workouts = ["running", "swimming", "strength", "jump_rope", "badminton", "workout"];
 let snapshot = {}, offset = 0, previewStart = 0, frame = 0, kind, interval, pollTimeout, pending = false;
 let freeze = reduced.matches;
 
@@ -42,7 +42,12 @@ function updateHeart(sample, now) {
   const label = reading ? `${reading.bpm} BPM` : "Heart rate unavailable";
   if (element.getAttribute("aria-label") !== label) element.setAttribute("aria-label", label);
   if (reading) element.style.setProperty("--beat-duration", `${60 / reading.bpm}s`);
-  textAt("heart-symbol", reading ? "♥" : "♡");
+  const measuredAt = reading ? String(reading.measuredAt) : "";
+  if (element.dataset.measuredAt !== measuredAt) {
+    element.dataset.measuredAt = measuredAt;
+    element.dataset.receivedAt = reading?.receivedAt ?? "";
+    element.dataset.displayedAt = reading ? Date.now() : "";
+  }
   textAt("heart-value", reading ? label : "--");
 }
 const fallbackIcon = new URL("./media/gamepad.png", import.meta.url).href;
@@ -93,6 +98,10 @@ function render() {
   byId("last-update").hidden = Boolean(demo);
   textAt("last-update", lastUpdateLine(lastUpdatedAt, now) || "Last update —");
   updateHeart(snapshot.heart, now);
+  const sleep = lastSleepLines(snapshot.lastSleep, now);
+  byId("last-sleep").hidden = !sleep;
+  textAt("last-sleep-total", sleep?.total ?? "");
+  textAt("last-sleep-start", sleep?.start ?? "");
   const place = !demo && snapshot.location?.expiresAt > now ? snapshot.location.label : "";
   byId("location").hidden = !place;
   textAt("location", place);

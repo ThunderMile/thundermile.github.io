@@ -21,6 +21,7 @@ struct SavedHealthSummary: Codable, Equatable {
 enum ActivitySource: String, Codable {
     case bedtime, heart, location, music, video
     case sleepStage = "sleep_stage"
+    case lastSleep = "last_sleep"
 }
 
 struct ActivitySignal: Codable {
@@ -37,6 +38,8 @@ struct ActivitySignal: Codable {
     var app: String?
     var track: String?
     var artist: String?
+    var signal: String?
+    var durationSeconds: Int?
 
     init(source: ActivitySource, action: String, at: Date) {
         self.source = source
@@ -126,7 +129,8 @@ final class HealthBackground {
             #endif
             return switch self {
             case .workout: HealthSyncPreferences.origin(for: .run) != nil
-            case .sleep: HealthSyncPreferences.origin(for: .sleep) != nil || ActivityPreferences.origin(for: .sleepStage) != nil
+            case .sleep: HealthSyncPreferences.origin(for: .sleep) != nil ||
+                ActivityPreferences.origin(for: .sleepStage) != nil || ActivityPreferences.origin(for: .lastSleep) != nil
             case .heart: ActivityPreferences.origin(for: .heart) != nil
             }
         }
@@ -135,8 +139,9 @@ final class HealthBackground {
     }
 
     private let health = HealthReader.shared
+    private let logger = Logger(subsystem: "io.github.thundermile.HealthPreview", category: "HealthKit")
     private var queries: [Observation: HKObserverQuery] = [:]
-    private var reading: Set<Observation> = []
+    private var reading: [Observation: Task<Void, Never>] = [:]
     private var recapture: Set<Observation> = []
 
     func installEnabledObservers() {
@@ -146,10 +151,11 @@ final class HealthBackground {
             let predicate = observation == .workout ? HKQuery.predicateForWorkouts(with: .running) : nil
             let query = HKObserverQuery(sampleType: observation.sampleType, predicate: predicate) { _, completion, error in
                 Task { @MainActor in
-                    if observation.enabled { await self.capture(observation, error: error) }
+                    defer { completion() }
+                    guard observation.enabled else { return }
+                    await self.capture(observation, error: error)
                     await BackgroundRetry.schedule()
-                    completion()
-                    await BackgroundRetry.flush()
+                    await BackgroundRetry.flush(maximumUploads: 1, preferredSource: observation == .heart ? .heart : nil)
                 }
             }
             queries[observation] = query
@@ -162,16 +168,28 @@ final class HealthBackground {
         #if !targetEnvironment(simulator)
         guard HKHealthStore.isHealthDataAvailable() else { throw CocoaError(.featureUnsupported) }
         installEnabledObservers()
+        var firstError: Error?
         for observation in Observation.allCases {
-            if observation.enabled {
-                try await health.store.enableBackgroundDelivery(for: observation.sampleType, frequency: .immediate)
-            } else if let query = queries.removeValue(forKey: observation) {
-                health.store.stop(query)
-                setRetry(nil, for: observation)
-                try await health.store.disableBackgroundDelivery(for: observation.sampleType)
+            do {
+                if observation.enabled {
+                    try await health.store.enableBackgroundDelivery(for: observation.sampleType, frequency: .immediate)
+                } else if let query = queries.removeValue(forKey: observation) {
+                    health.store.stop(query)
+                    setRetry(nil, for: observation)
+                    try await health.store.disableBackgroundDelivery(for: observation.sampleType)
+                }
+            } catch {
+                if firstError == nil { firstError = error }
+                logger.error("Background delivery registration for \(observation.rawValue, privacy: .public) failed (code \((error as NSError).code)).")
             }
         }
+        if let firstError { throw firstError }
         #endif
+    }
+
+    func restoreRegistration() async {
+        do { try await updateRegistration() }
+        catch { logger.error("HealthKit background registration failed (code \((error as NSError).code)).") }
     }
 
     var nextAttempt: Date? {
@@ -192,16 +210,26 @@ final class HealthBackground {
         #endif
     }
 
+    func readAfterUnlock() async {
+        await readOnForeground()
+        await retryDue()
+    }
+
     private func capture(_ observation: Observation, error: Error? = nil) async {
-        guard reading.insert(observation).inserted else {
+        if let inProgress = reading[observation] {
             recapture.insert(observation)
+            await inProgress.value
             return
         }
-        defer { reading.remove(observation) }
-        await captureOnce(observation, error: error)
-        while recapture.remove(observation) != nil && observation.enabled {
-            await captureOnce(observation)
+        let work = Task { @MainActor in
+            defer { reading[observation] = nil }
+            await captureOnce(observation, error: error)
+            while recapture.remove(observation) != nil && observation.enabled {
+                await captureOnce(observation)
+            }
         }
+        reading[observation] = work
+        await work.value
     }
 
     private func captureOnce(_ observation: Observation, error: Error? = nil) async {
@@ -210,7 +238,8 @@ final class HealthBackground {
             let at = Date.now
             #if DEBUG && !targetEnvironment(simulator)
             if HealthDeliveryDiagnostics.enabled && observation != .workout {
-                try await HealthDeliveryDiagnostics.record(observation, through: at)
+                do { try await HealthDeliveryDiagnostics.record(observation, through: at) }
+                catch { logger.debug("Could not record Watch delivery timing (code \((error as NSError).code)).") }
             }
             #endif
             guard let origin = try await UploadService.shared.configuredOrigin() else {
@@ -230,7 +259,19 @@ final class HealthBackground {
                let stage = try await latestSleepStage() {
                 try await UploadService.shared.queueSignal(stage, for: origin)
             }
-            setRetry(nil, for: observation)
+            var nextRead: Date?
+            if observation == .sleep, ActivityPreferences.isEnabled(.lastSleep, for: origin) {
+                let result = try await health.latestCompletedSleep()
+                nextRead = result.nextReview
+                if let sleep = result.summary {
+                    var signal = ActivitySignal(source: .lastSleep, action: "reading", at: .now)
+                    signal.startedAt = sleep.startedAt
+                    signal.endedAt = sleep.endedAt
+                    signal.durationSeconds = max(1, Int(sleep.seconds.rounded()))
+                    try await UploadService.shared.queueSignal(signal, for: origin)
+                }
+            }
+            setRetry(nextRead.map { RetryState(due: $0) }, for: observation)
         } catch {
             var state = retry(for: observation) ?? RetryState()
             state.failed(error)
@@ -298,8 +339,8 @@ enum BackgroundRetry {
         await flush()
     }
 
-    static func flush() async {
-        do { try await UploadService.shared.flush() }
+    static func flush(maximumUploads: Int = .max, preferredSource: ActivitySource? = nil) async {
+        do { try await UploadService.shared.flush(maximumUploads: maximumUploads, preferredSource: preferredSource) }
         catch { logger.error("Could not read or write the pending upload queue.") }
         await schedule()
     }

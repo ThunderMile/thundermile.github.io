@@ -19,12 +19,38 @@ struct RunSummary {
 struct SleepSegment {
     let interval: DateInterval
     let stage: HKCategoryValueSleepAnalysis
+    var fromWatch = false
 }
 
 struct SleepSummary {
     let date: Date
     let seconds: TimeInterval
     let stages: [HKCategoryValueSleepAnalysis: TimeInterval]
+    let startedAt: Date
+    let endedAt: Date
+
+    private static let asleep: Set<HKCategoryValueSleepAnalysis> = [.asleepUnspecified, .asleepREM, .asleepCore, .asleepDeep]
+    private static let stageValues: Set<HKCategoryValueSleepAnalysis> = [.asleepREM, .asleepCore, .asleepDeep]
+
+    private static func summarize(_ segments: [SleepSegment], date: Date) -> Self? {
+        let boundaries = Set(segments.flatMap { [$0.interval.start, $0.interval.end] }).sorted()
+        var total: TimeInterval = 0
+        var stages: [HKCategoryValueSleepAnalysis: TimeInterval] = [:]
+        var startedAt: Date?
+        var endedAt: Date?
+        for (left, right) in zip(boundaries, boundaries.dropFirst()) {
+            let active = Set(segments.filter { $0.interval.start <= left && $0.interval.end >= right }.map(\.stage))
+            guard !active.contains(.awake), !active.isDisjoint(with: asleep) else { continue }
+            startedAt = startedAt ?? left
+            endedAt = right
+            let seconds = right.timeIntervalSince(left)
+            total += seconds
+            let specific = active.intersection(stageValues)
+            if specific.count == 1, let stage = specific.first { stages[stage, default: 0] += seconds }
+        }
+        guard let startedAt, let endedAt, total > 0 else { return nil }
+        return Self(date: date, seconds: total, stages: stages, startedAt: startedAt, endedAt: endedAt)
+    }
 
     // Use local noon boundaries so a night can cross midnight.
     static func latest(from segments: [SleepSegment], calendar: Calendar = .current) -> Self? {
@@ -33,8 +59,6 @@ struct SleepSummary {
             return date <= noon ? noon : calendar.date(byAdding: .day, value: 1, to: noon)!
         }
 
-        let asleep: Set<HKCategoryValueSleepAnalysis> = [.asleepUnspecified, .asleepREM, .asleepCore, .asleepDeep]
-        let stageValues: Set<HKCategoryValueSleepAnalysis> = [.asleepREM, .asleepCore, .asleepDeep]
         let relevant = segments.filter { asleep.contains($0.stage) || $0.stage == .awake }
         let nights = Set(relevant.filter { asleep.contains($0.stage) }.map { nightEnding(for: $0.interval.end) })
         for end in nights.sorted(by: >) {
@@ -44,22 +68,44 @@ struct SleepSummary {
                 guard let interval = segment.interval.intersection(with: window), interval.duration > 0 else { return nil }
                 return SleepSegment(interval: interval, stage: segment.stage)
             }
-            let boundaries = Set(clipped.flatMap { [$0.interval.start, $0.interval.end] }).sorted()
-            var total: TimeInterval = 0
-            var stages: [HKCategoryValueSleepAnalysis: TimeInterval] = [:]
-            for (left, right) in zip(boundaries, boundaries.dropFirst()) {
-                let active = Set(clipped.filter { $0.interval.start <= left && $0.interval.end >= right }.map(\.stage))
-                guard !active.contains(.awake), !active.isDisjoint(with: asleep) else { continue }
-                let seconds = right.timeIntervalSince(left)
-                total += seconds
-                let specific = active.intersection(stageValues)
-                if specific.count == 1, let stage = specific.first {
-                    stages[stage, default: 0] += seconds
-                }
-            }
-            if total > 0 { return Self(date: end, seconds: total, stages: stages) }
+            if let summary = summarize(clipped, date: end) { return summary }
         }
         return nil
+    }
+
+    static func completed(from segments: [SleepSegment], now: Date, calendar: Calendar = .current)
+        -> (summary: Self?, nextReview: Date?) {
+        let quietPeriod: TimeInterval = 90 * 60
+        let relevant = segments.filter {
+            $0.interval.end <= now && (asleep.contains($0.stage) || $0.stage == .awake)
+        }.sorted { $0.interval.start < $1.interval.start }
+        var groups: [[SleepSegment]] = []
+        var groupEnd = Date.distantPast
+        for segment in relevant {
+            if groups.isEmpty || segment.interval.start.timeIntervalSince(groupEnd) > quietPeriod {
+                groups.append([])
+            }
+            groups[groups.count - 1].append(segment)
+            groupEnd = max(groupEnd, segment.interval.end)
+        }
+
+        var mainByDay: [Date: Self] = [:]
+        var nextReview: Date?
+        for group in groups {
+            let watch = group.filter(\.fromWatch)
+            let selected = watch.contains { asleep.contains($0.stage) } ? watch : group
+            guard let end = selected.map(\.interval.end).max(),
+                  let session = summarize(selected, date: end), session.seconds >= 2 * 60 * 60 else { continue }
+            let ready = end.addingTimeInterval(quietPeriod)
+            if ready > now {
+                nextReview = min(nextReview ?? ready, ready)
+                continue
+            }
+            let day = calendar.startOfDay(for: session.endedAt)
+            if let previous = mainByDay[day], previous.seconds >= session.seconds { continue }
+            mainByDay[day] = session
+        }
+        return (mainByDay.keys.max().flatMap { mainByDay[$0] }, nextReview)
     }
 }
 
@@ -108,15 +154,26 @@ struct HealthReader {
                           duration: run.duration, heartRate: rate, sampleID: run.uuid)
     }
 
-    func latestSleep() async throws -> SleepSummary? {
-        let start = Calendar.current.date(byAdding: .day, value: -30, to: .now)
-        let recent = HKQuery.predicateForSamples(withStart: start, end: .now)
+    private func sleepSegments(through now: Date) async throws -> [SleepSegment] {
+        let start = Calendar.current.date(byAdding: .day, value: -30, to: now)
+        let recent = HKQuery.predicateForSamples(withStart: start, end: now)
         let query = HKSampleQueryDescriptor(predicates: [.categorySample(type: sleep, predicate: recent)], sortDescriptors: [])
         let samples = try await query.result(for: store)
-        return SleepSummary.latest(from: samples.compactMap { sample in
-            guard let stage = HKCategoryValueSleepAnalysis(rawValue: sample.value) else { return nil }
-            return SleepSegment(interval: DateInterval(start: sample.startDate, end: sample.endDate), stage: stage)
-        })
+        return samples.compactMap { sample in
+            guard let stage = HKCategoryValueSleepAnalysis(rawValue: sample.value), sample.endDate > sample.startDate
+            else { return nil }
+            return SleepSegment(interval: DateInterval(start: sample.startDate, end: sample.endDate), stage: stage,
+                                fromWatch: Self.isWatchMeasurement(sample))
+        }
+    }
+
+    func latestSleep() async throws -> SleepSummary? {
+        try await SleepSummary.latest(from: sleepSegments(through: .now))
+    }
+
+    func latestCompletedSleep() async throws -> (summary: SleepSummary?, nextReview: Date?) {
+        let now = Date.now
+        return try await SleepSummary.completed(from: sleepSegments(through: now), now: now)
     }
 }
 

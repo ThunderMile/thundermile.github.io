@@ -14,6 +14,7 @@ struct SyncSettingsView: View {
     @State private var busy = false
     @State private var heart = false
     @State private var stage = false
+    @State private var lastSleep = false
     @State private var music = false
     @State private var autoRun = false
     @State private var autoSleep = false
@@ -47,6 +48,7 @@ struct SyncSettingsView: View {
                     })).disabled(origin == nil)
                     if origin != nil { Text(musicSharing.status).font(.footnote) }
                     sharingToggle("Share heart rate", source: .heart, state: $heart)
+                    sharingToggle("Share last sleep", source: .lastSleep, state: $lastSleep)
                     sharingToggle("Share observed sleep stages", source: .sleepStage, state: $stage)
                     Text("The backend must also enable each public sharing setting.").font(.footnote)
                     NavigationLink("Location Sharing") { LocationSharingView(origin: origin) }
@@ -146,6 +148,7 @@ struct SyncSettingsView: View {
             if let origin { url = origin }
             heart = ActivityPreferences.origin(for: .heart) == origin && origin != nil
             stage = ActivityPreferences.origin(for: .sleepStage) == origin && origin != nil
+            lastSleep = ActivityPreferences.origin(for: .lastSleep) == origin && origin != nil
             music = ActivityPreferences.origin(for: .music) == origin && origin != nil
             autoRun = HealthSyncPreferences.origin(for: .run) == origin && origin != nil
             autoSleep = HealthSyncPreferences.origin(for: .sleep) == origin && origin != nil
