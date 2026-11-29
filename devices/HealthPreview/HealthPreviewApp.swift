@@ -219,8 +219,10 @@ struct HealthPreviewApp: App {
                     CoarseLocation.shared.restoreMonitoring(refresh: true)
                     Task {
                         await HealthBackground.shared.readOnForeground()
-                        await BackgroundRetry.run()
+                        await BackgroundRetry.retryPending()
                     }
+                } else if phase == .background {
+                    Task { await BackgroundRetry.schedule() }
                 }
             }
     }

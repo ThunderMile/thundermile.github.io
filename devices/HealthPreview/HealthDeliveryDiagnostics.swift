@@ -68,9 +68,16 @@ struct HealthDeliveryDiagnosticsView: View {
     @State private var error = ""
     @State private var heartCheck = ""
     @State private var busy = false
+    @State private var nextRefresh: Date?
+    @State private var lastRefresh: Date?
 
     var body: some View {
         Form {
+            Section("iOS background refresh") {
+                LabeledContent("Availability", value: refreshAvailability)
+                LabeledContent("Eligible after", value: nextRefresh.map(timestamp) ?? "None pending")
+                LabeledContent("Last task launch", value: lastRefresh.map(timestamp) ?? "Pending first launch")
+            }
             Section {
                 Toggle("Record Watch delivery timing", isOn: Binding(get: { enabled }, set: setEnabled))
                 Button("Read Available Samples") { update {
@@ -108,7 +115,16 @@ struct HealthDeliveryDiagnosticsView: View {
         }
         .disabled(busy)
         .navigationTitle("Health Delivery Timing")
-        .task { refresh() }
+        .task { await refresh() }
+    }
+
+    private var refreshAvailability: String {
+        switch UIApplication.shared.backgroundRefreshStatus {
+        case .available: "Available"
+        case .denied: "Off in Settings"
+        case .restricted: "Restricted"
+        @unknown default: "Unavailable"
+        }
     }
 
     private func timestamp(_ date: Date) -> String {
@@ -131,12 +147,14 @@ struct HealthDeliveryDiagnosticsView: View {
             error = ""
             do { try await work() }
             catch { self.error = error.localizedDescription }
-            refresh()
             await BackgroundRetry.schedule()
+            await refresh()
         }
     }
 
-    private func refresh() {
+    private func refresh() async {
+        nextRefresh = await BackgroundRetry.nextRefreshEligibility()
+        lastRefresh = BackgroundRetry.lastRefreshAttempt
         do { readings = try HealthDeliveryDiagnostics.readings() }
         catch { self.error = error.localizedDescription }
     }

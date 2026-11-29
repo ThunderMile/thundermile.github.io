@@ -196,9 +196,12 @@ final class HealthBackground {
         Observation.allCases.filter(\.enabled).compactMap { retry(for: $0)?.due }.min()
     }
 
-    func retryDue() async {
-        for observation in Observation.allCases where observation.enabled && (retry(for: observation)?.due ?? .distantFuture) <= .now {
-            await capture(observation)
+    func retryDue(refreshHeart: Bool = false) async {
+        for observation in [Observation.heart, .workout, .sleep] where observation.enabled {
+            guard !Task.isCancelled else { return }
+            if (observation == .heart && refreshHeart) || (retry(for: observation)?.due ?? .distantFuture) <= .now {
+                await capture(observation)
+            }
         }
     }
 
@@ -320,24 +323,50 @@ final class HealthBackground {
 @MainActor
 enum BackgroundRetry {
     private static let identifier = "io.github.thundermile.HealthPreview.retry"
+    private static let heartRefreshInterval: TimeInterval = 15 * 60
     private static let logger = Logger(subsystem: "io.github.thundermile.HealthPreview", category: "BackgroundDelivery")
+    private static var heartRefreshEnabled: Bool { ActivityPreferences.origin(for: .heart) != nil }
+
+    #if DEBUG && !targetEnvironment(simulator)
+    private static let lastRefreshKey = "lastBackgroundRefreshAttempt"
+    static var lastRefreshAttempt: Date? { UserDefaults.standard.object(forKey: lastRefreshKey) as? Date }
+    static func nextRefreshEligibility() async -> Date? { await pendingRefresh()?.earliestBeginDate }
+    #endif
 
     static func register() {
         #if !targetEnvironment(simulator)
-        BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: nil) { task in
+        let registered = BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: nil) { task in
             let work = Task { @MainActor in
-                await run()
+                await runScheduledRefresh()
                 task.setTaskCompleted(success: !Task.isCancelled)
             }
             task.expirationHandler = { work.cancel() }
         }
+        if !registered { logger.error("Could not register the iOS background refresh task.") }
         #endif
     }
 
-    static func run() async {
+    static func retryPending() async {
         await HealthBackground.shared.retryDue()
         await flush()
     }
+
+    #if !targetEnvironment(simulator)
+    private static func runScheduledRefresh() async {
+        #if DEBUG
+        UserDefaults.standard.set(Date.now, forKey: lastRefreshKey)
+        #endif
+        let refreshHeart = heartRefreshEnabled
+        if refreshHeart {
+            // Schedule the next check before HealthKit and network work can use this launch's time budget.
+            let pending = await pendingRefresh()
+            if heartRefreshEnabled { submit(at: .now.addingTimeInterval(heartRefreshInterval), replacing: pending) }
+        }
+        await HealthBackground.shared.retryDue(refreshHeart: refreshHeart)
+        guard !Task.isCancelled else { return }
+        await flush(maximumUploads: 2, preferredSource: .heart)
+    }
+    #endif
 
     static func flush(maximumUploads: Int = .max, preferredSource: ActivitySource? = nil) async {
         do { try await UploadService.shared.flush(maximumUploads: maximumUploads, preferredSource: preferredSource) }
@@ -347,15 +376,29 @@ enum BackgroundRetry {
 
     static func schedule() async {
         #if !targetEnvironment(simulator)
+        let pending = await pendingRefresh()
         let upload = try? await UploadService.shared.nextAttempt()
-        guard let due = [upload, HealthBackground.shared.nextAttempt].compactMap({ $0 }).min() else {
-            BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)
+        let now = Date.now
+        let heartRefresh = heartRefreshEnabled ? now.addingTimeInterval(heartRefreshInterval) : nil
+        guard let due = [upload, HealthBackground.shared.nextAttempt, heartRefresh].compactMap({ $0 }).min() else {
+            if pending != nil { BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier) }
             return
         }
-        let request = BGAppRefreshTaskRequest(identifier: identifier)
-        request.earliestBeginDate = max(due, .now.addingTimeInterval(30))
-        do { try BGTaskScheduler.shared.submit(request) }
-        catch { logger.error("iOS did not accept the background retry request.") }
+        submit(at: max(due, now.addingTimeInterval(30)), replacing: pending)
         #endif
     }
+
+    #if !targetEnvironment(simulator)
+    private static func pendingRefresh() async -> BGTaskRequest? {
+        await BGTaskScheduler.shared.pendingTaskRequests().first { $0.identifier == identifier }
+    }
+
+    private static func submit(at date: Date, replacing pending: BGTaskRequest?) {
+        if let pending, (pending.earliestBeginDate ?? .distantPast) <= date { return }
+        let request = BGAppRefreshTaskRequest(identifier: identifier)
+        request.earliestBeginDate = date
+        do { try BGTaskScheduler.shared.submit(request) }
+        catch { logger.error("iOS did not accept background refresh (code \((error as NSError).code)).") }
+    }
+    #endif
 }

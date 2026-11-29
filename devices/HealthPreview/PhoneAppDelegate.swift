@@ -5,7 +5,10 @@ final class PhoneAppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         BackgroundRetry.register()
         HealthBackground.shared.installEnabledObservers()
-        Task { await HealthBackground.shared.restoreRegistration() }
+        Task {
+            await BackgroundRetry.schedule()
+            await HealthBackground.shared.restoreRegistration()
+        }
         CoarseLocation.shared.restoreMonitoring()
         #if targetEnvironment(simulator)
         let env = ProcessInfo.processInfo.environment
@@ -38,7 +41,7 @@ final class PhoneAppDelegate: NSObject, UIApplicationDelegate {
     func applicationProtectedDataDidBecomeAvailable(_ application: UIApplication) {
         Task {
             await HealthBackground.shared.readAfterUnlock()
-            await BackgroundRetry.flush()
+            await BackgroundRetry.flush(preferredSource: .heart)
         }
     }
 }

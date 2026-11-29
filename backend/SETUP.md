@@ -1,6 +1,6 @@
 # Portfolio status
 
-The GitHub Pages homepage reads the [shared status](https://mile-portfolio-status.thundermile.workers.dev/api/status) over HTTPS. A fresh Watch workout takes priority over the current Discord game. The **Since start** timer includes pauses. A workout end clears the timer and restores the next eligible activity. Discord supplies the Playing title and a recognized League of Legends mode when the presence includes one. The Worker verifies application artwork and the homepage uses the pixel gamepad when artwork is unavailable.
+The [Cloudflare-hosted homepage](https://thundermile-portfolio.thundermile.workers.dev/) reads the [shared status](https://mile-portfolio-status.thundermile.workers.dev/api/status) over HTTPS. A fresh Watch workout takes priority over the current Discord game. The **Since start** timer includes pauses. A workout end clears the timer and restores the next eligible activity. Discord supplies the Playing title and a recognized League of Legends mode when the presence includes one. The Worker verifies application artwork and the homepage uses the pixel gamepad when artwork is unavailable.
 
 ## Apple Watch Workout automations
 
@@ -14,12 +14,12 @@ Start and end workouts in Apple's built-in **Workout** app. Apple Fitness record
 |---|---|
 | Running | Running |
 | Traditional Strength Training and Functional Strength Training | Strength Training |
-| Swimming | Swimming |
+| Swimming, when available in the picker | Swimming |
 | Jump Rope | Jump Rope |
 | Badminton | Badminton |
 | Any Workout (optional fallback) | Generic Workout |
 
-The generic fallback displays **Workout**. When both start automations fire within 30 seconds, a specific type can refine the generic start, and the specific label takes priority. The iPhone start and end triggers drive elapsed-since-start time, including pauses.
+The generic fallback displays **Workout** for any workout with no matching type automation. Use it for swimming if the picker omits Swimming. When both start automations fire within 30 seconds, a specific type can refine the generic start, and the specific label takes priority. The iPhone start and end triggers drive elapsed-since-start time, including pauses.
 
 ### Existing POST shortcuts
 
@@ -41,6 +41,8 @@ Turn on **Share Apple Music** in **Sync Settings** and allow **Media & Apple Mus
 When Apple Music has no fresh playing track, the same row shows **Played today · Title — Artist**. The Worker uses its `QQMUSIC_API_KEY` secret to fetch QQ Music Skills' daily report every 15 minutes. It caches the report and rotates one distinct song across visitors every five minutes. The report day rolls over at midnight in China (UTC+8). With no songs from the new day, the row stays hidden until the report has a usable song. [Tencent's daily report](https://github.com/tencentmusic/qqmusic-skills/blob/main/qqmusic/me.md)
 
 The heart is independent of the fox activity. **Share heart rate** in the iPhone app and `PUBLIC_HEART_RATE=true` on the Worker enable display of recent authorized Apple Watch samples from the iPhone's HealthKit store. The page displays a sample for up to 20 minutes from its original measurement time and includes that time in **Last update**. After expiry, it shows a stationary `♥ --`. HealthKit determines when Watch readings reach the iPhone and when the app may read them. The app queues the reading for retry if transport fails and checks again when protected data becomes available after unlock. [Apple Watch sampling](https://support.apple.com/en-lamr/120277) · [HealthKit background delivery](https://developer.apple.com/documentation/healthkit/hkhealthstore/enablebackgrounddelivery(for:frequency:withcompletion:))
+
+While heart-rate sharing is enabled, Health Preview also requests a background check even with an empty upload queue. The requested eligibility is 15 minutes out, or sooner for pending retries. iOS decides when to run it. On a Debug build, **Sync Settings → Health Delivery Timing** shows the next eligible time and the last time iOS launched the task. [Apple background tasks](https://developer.apple.com/documentation/uikit/using-background-tasks-to-update-your-app)
 
 To confirm a background delivery, keep the app in the background and watch the measurement and receipt times, then repeat with the phone locked. A new measurement timestamp and a corresponding receipt before the app is reopened prove that exact sample reached the Worker. The visible page polls every 12 seconds.
 
@@ -78,4 +80,28 @@ From `backend`, run `node preview.mjs --ephemeral` and open `http://127.0.0.1:87
 
 From `backend`, run `pnpm install --frozen-lockfile`, `pnpm test`, then `pnpm preview` using Node 24. The desktop preview is [http://127.0.0.1:8768/](http://127.0.0.1:8768/). Private preview state stays under the ignored `.preview-data` directory.
 
-Production uses Cloudflare Workers with a SQLite-backed Durable Object, the configured Lanyard account, and `MUSIC_PROVIDER=push`. The Worker uses `WRITE_TOKEN` for existing shortcuts, `IPHONE_WRITE_TOKEN` for Health Preview, and `QQMUSIC_API_KEY` for the Tencent report. Set each secret privately with `pnpm exec wrangler secret put` and its binding name. To deploy a reviewed change, use `pnpm exec wrangler login` followed by `pnpm exec wrangler deploy --keep-vars` in `backend`. GitHub Pages publishes the repository root of `main`, and `assets/profile-config.mjs` points the frontend at the production Worker.
+The status Worker uses a SQLite-backed Durable Object, the configured Lanyard account and `MUSIC_PROVIDER=push`. It uses `WRITE_TOKEN` for existing shortcuts, `IPHONE_WRITE_TOKEN` for Health Preview, and `QQMUSIC_API_KEY` for the Tencent report. Set each secret privately with `pnpm exec wrangler secret put` and its binding name. To deploy a reviewed backend change, use `pnpm exec wrangler login` followed by `pnpm exec wrangler deploy --keep-vars` in `backend`.
+
+The public pages are served by the `thundermile-portfolio` Worker using [Cloudflare Workers Static Assets](https://developers.cloudflare.com/workers/static-assets/). `assets/profile-config.mjs` points at the existing status Worker. To publish the committed frontend independently of GitHub, run this from the repository root after installing the backend dependencies and signing in to Wrangler.
+
+```sh
+(
+  set -eu
+  portfolio_wrangler="$PWD/backend/node_modules/.bin/wrangler"
+  portfolio_staging=$(mktemp -d)
+  trap 'rm -rf "$portfolio_staging"' EXIT
+  mkdir "$portfolio_staging/public"
+  git archive HEAD index.html assets experience projects | tar -xf - -C "$portfolio_staging/public"
+  cat > "$portfolio_staging/wrangler.json" <<'JSON'
+{
+  "name": "thundermile-portfolio",
+  "compatibility_date": "2026-11-28",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": { "directory": "./public", "html_handling": "auto-trailing-slash" }
+}
+JSON
+  cd "$portfolio_staging"
+  "$portfolio_wrangler" deploy --config wrangler.json
+)
+```
