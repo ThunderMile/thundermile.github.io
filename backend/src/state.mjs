@@ -4,7 +4,7 @@ export const workoutLabels = {
   jump_rope: "Jump Rope", badminton: "Badminton", workout: "Workout"
 };
 const lifetimes = { workout: 360 * minute, riot: 90_000, video: 90 * minute,
-  bedtime: 720 * minute, heart: 20 * minute, sleep_stage: 2 * minute, music: 90_000, location: 1440 * minute };
+  bedtime: 720 * minute, heart: 120 * minute, sleep_stage: 2 * minute, music: 90_000, location: 1440 * minute };
 const riotTitles = ["League of Legends", "VALORANT"];
 const fresh = (item, now) => item && item.expiresAt > now;
 const pairedStartWindow = 30_000;
@@ -23,6 +23,10 @@ function cleanText(value) {
   requireValue(typeof value === "string" && value.trim().length > 0 &&
     value.length <= 120 && !/[\u0000-\u001f\u007f]/.test(value), "Expected a short, nonempty label.");
   return value.trim();
+}
+
+function locationLabel(label) {
+  return /^Travel · Madison$/i.test(label) ? "Madison" : label;
 }
 function songMetadata(item) {
   if (typeof item?.track !== "string" || typeof item.artist !== "string") return null;
@@ -63,6 +67,7 @@ export function applyEvent(rows, input, env, now) {
     at = eventTime(input.measuredAt, now);
     if (at + lifetimes.heart <= now) return false;
   }
+  if (source === "location" && action === "reading" && at + lifetimes.location <= now) return false;
   if (source === "sleep_stage" && action === "reading") {
     requireValue(env.PUBLIC_SLEEP_STAGE === "true", "Sleep-stage sharing is disabled.");
     at = eventTime(input.endedAt, now);
@@ -145,8 +150,8 @@ export function applyEvent(rows, input, env, now) {
         next.artist = cleanText(input.artist);
       break;
     case "location":
-      requireValue(["Home", "School", "Travel"].includes(input.place), "Unknown coarse location.");
-      next.label = input.place === "Travel" ? "Travel · " + cleanText(input.city) : input.place;
+      requireValue(["Home", "School", "Madison", "Travel"].includes(input.place), "Unknown coarse location.");
+      next.label = input.place === "Travel" ? locationLabel("Travel · " + cleanText(input.city)) : input.place;
       break;
   }
   rows[key] = next;
@@ -165,8 +170,9 @@ export function publicStatus(rows, steam, spotify, env, now, discord = null, gam
   if (main?.kind === "gaming" && main.icon) activity.icon = main.icon;
   const beat = rows.heart;
   const shareHeart = env.PUBLIC_HEART_RATE === "true" && beat?.action === "reading";
-  const heart = shareHeart && fresh(beat, now) && beat.at <= now ?
-    { bpm: beat.bpm, measuredAt: beat.at, expiresAt: beat.expiresAt,
+  const heartExpiresAt = beat?.at + lifetimes.heart;
+  const heart = shareHeart && beat.at <= now && heartExpiresAt > now ?
+    { bpm: beat.bpm, measuredAt: beat.at, expiresAt: heartExpiresAt,
       ...(Number.isFinite(beat.receivedAt) && { receivedAt: beat.receivedAt }) } : null;
   const updateTimes = [
     workout?.at, rows.riot?.at, rows.bedtime?.at, gameUpdatedAt, ...videoStates.map(item => item?.at),
@@ -186,7 +192,7 @@ export function publicStatus(rows, steam, spotify, env, now, discord = null, gam
   const lastSleep = env.PUBLIC_LAST_SLEEP === "true" && main?.kind === "bedtime" && sleep?.action === "reading" ?
     { startedAt: sleep.startedAt, durationSeconds: sleep.durationSeconds } : null;
   const location = fresh(rows.location, now) ?
-    { label: rows.location.label, expiresAt: rows.location.expiresAt } : null;
+    { label: locationLabel(rows.location.label), expiresAt: rows.location.expiresAt } : null;
   return { serverTime: now, activity, music, heart, ...(sleepStage && { sleepStage }), ...(location && { location }),
     ...(fresh(recentQQMusic, now) && { recentQQMusic }), ...(lastSleep && { lastSleep }),
     ...(Number.isFinite(lastUpdatedAt) && { lastUpdatedAt }) };

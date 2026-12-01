@@ -25,6 +25,8 @@ enum ActivitySource: String, Codable {
 }
 
 struct ActivitySignal: Codable {
+    static let heartReadingLifetime: TimeInterval = 2 * 60 * 60
+
     let source: ActivitySource
     let action: String
     let at: Date
@@ -284,16 +286,18 @@ final class HealthBackground {
 
     private func latestWatchHeart() async throws -> ActivitySignal? {
         let now = Date.now
-        // Match the website's display window for a Watch measurement.
-        let samples = try await health.heartSamples(since: now.addingTimeInterval(-20 * 60), through: now)
-        guard let sample = samples.first(where: HealthReader.isWatchMeasurement)
-        else { return nil }
-        let bpm = sample.quantity.doubleValue(for: HKUnit.count().unitDivided(by: .minute()))
-        guard bpm.isFinite, bpm > 0, bpm <= 300 else { return nil }
-        var signal = ActivitySignal(source: .heart, action: "reading", at: .now)
-        signal.bpm = Int(bpm.rounded())
-        signal.measuredAt = sample.endDate
-        return signal
+        let cutoff = now.addingTimeInterval(-ActivitySignal.heartReadingLifetime)
+        let samples = try await health.heartSamples(since: cutoff, through: now)
+        let unit = HKUnit.count().unitDivided(by: .minute())
+        for sample in samples where sample.endDate > cutoff && HealthReader.isWatchMeasurement(sample) {
+            let bpm = sample.quantity.doubleValue(for: unit).rounded()
+            guard bpm.isFinite && (1...300).contains(bpm) else { continue }
+            var signal = ActivitySignal(source: .heart, action: "reading", at: .now)
+            signal.bpm = Int(bpm)
+            signal.measuredAt = sample.endDate
+            return signal
+        }
+        return nil
     }
 
     private func latestSleepStage() async throws -> ActivitySignal? {

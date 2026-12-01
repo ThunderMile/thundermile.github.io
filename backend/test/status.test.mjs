@@ -61,7 +61,7 @@ test("sharing gates and measured-at expiry", () => {
   assert.equal(get(20).heart.bpm, 120);
   set("heart", "reading", 20, { bpm: 120, measuredAt: new Date(base + 20).toISOString() });
   assert.equal(get(30).heart.bpm, 120);
-  assert.equal(get(20 * 60_000 + 20).heart, null);
+  assert.equal(get(120 * 60_000 + 20).heart, null);
   assert.equal(publicStatus(rows, null, null, { ...env, PUBLIC_HEART_RATE: "false" }, base + 30).heart, null);
   set("music", "start", 2, { track: "Track", artist: "Artist" });
   assert.equal(get(90_002).music, null);

@@ -1,6 +1,6 @@
 # Portfolio status
 
-The [Cloudflare-hosted homepage](https://thundermile-portfolio.thundermile.workers.dev/) reads the [shared status](https://mile-portfolio-status.thundermile.workers.dev/api/status) over HTTPS. A fresh Watch workout takes priority over the current Discord game. The **Since start** timer includes pauses. A workout end clears the timer and restores the next eligible activity. Discord supplies the Playing title and a recognized League of Legends mode when the presence includes one. The Worker verifies application artwork and the homepage uses the pixel gamepad when artwork is unavailable.
+The [GitHub Pages homepage](https://thundermile.github.io/) and [Cloudflare preview](https://thundermile-portfolio.thundermile.workers.dev/) read the [shared status](https://mile-portfolio-status.thundermile.workers.dev/api/status) over HTTPS. A fresh Watch workout takes priority over the current Discord game. The **Since start** timer includes pauses. A workout end clears the timer and restores the next eligible activity. Discord supplies the Playing title and a recognized League of Legends mode when the presence includes one. The Worker verifies application artwork and the homepage uses the pixel gamepad when artwork is unavailable.
 
 ## Apple Watch Workout automations
 
@@ -40,7 +40,7 @@ Turn on **Share Apple Music** in **Sync Settings** and allow **Media & Apple Mus
 
 When Apple Music has no fresh playing track, the same row shows **Played today · Title — Artist**. The Worker uses its `QQMUSIC_API_KEY` secret to fetch QQ Music Skills' daily report every 15 minutes. It caches the report and rotates one distinct song across visitors every five minutes. The report day rolls over at midnight in China (UTC+8). With no songs from the new day, the row stays hidden until the report has a usable song. [Tencent's daily report](https://github.com/tencentmusic/qqmusic-skills/blob/main/qqmusic/me.md)
 
-The heart is independent of the fox activity. **Share heart rate** in the iPhone app and `PUBLIC_HEART_RATE=true` on the Worker enable display of recent authorized Apple Watch samples from the iPhone's HealthKit store. The page displays a sample for up to 20 minutes from its original measurement time and includes that time in **Last update**. After expiry, it shows a stationary `♥ --`. HealthKit determines when Watch readings reach the iPhone and when the app may read them. The app queues the reading for retry if transport fails and checks again when protected data becomes available after unlock. [Apple Watch sampling](https://support.apple.com/en-lamr/120277) · [HealthKit background delivery](https://developer.apple.com/documentation/healthkit/hkhealthstore/enablebackgrounddelivery(for:frequency:withcompletion:))
+The heart is independent of the fox activity. **Share heart rate** in the iPhone app and `PUBLIC_HEART_RATE=true` on the Worker enable display of recent authorized Apple Watch samples from the iPhone's HealthKit store. The page shows BPM and the measurement age for two hours from the original Watch measurement and includes that time in **Last update**. At expiry, the open page shows a stationary `♥ --`. HealthKit determines when Watch readings reach the iPhone and when the app may read them. The app queues the reading for retry if transport fails and checks again when protected data becomes available after unlock. [Apple Watch sampling](https://support.apple.com/en-lamr/120277) · [HealthKit background delivery](https://developer.apple.com/documentation/healthkit/hkhealthstore/enablebackgrounddelivery(for:frequency:withcompletion:))
 
 While heart-rate sharing is enabled, Health Preview also requests a background check even with an empty upload queue. The requested eligibility is 15 minutes out, or sooner for pending retries. iOS decides when to run it. On a Debug build, **Sync Settings → Health Delivery Timing** shows the next eligible time and the last time iOS launched the task. [Apple background tasks](https://developer.apple.com/documentation/uikit/using-background-tasks-to-update-your-app)
 
@@ -68,7 +68,24 @@ For an overnight test, on the Watch use **Settings → Sleep → Sleep Tracking*
 
 ### Location and local Bilibili preview
 
-In **Sync Settings → Location Sharing**, use **Set Home Here** or **Set School Here** while in that region. Tap **Share coarse location** and **Update Location Now** to check the displayed label. **Allow Background Updates** requests the permission needed for region and significant-location events. The coordinates are stored on the iPhone. The site receives only Home, School or Travel with a city name. A label expires after 24 hours without an update.
+Install the updated iPhone app for the new rules. Existing Home and School pins carry over. In **Sync Settings → Location Sharing**, use **Set Home Here** and **Set School Here** to adjust the pins on the phone. A campus pin near the center of your regular buildings gives the best coverage. The **School coverage** picker sets the radius to 1.2, 1.6 (default), or 2.0 km.
+
+| Setting | Default |
+|---|---|
+| Home zone | 180 m, checked before School, with a 75 m exit margin |
+| School zone | Selected radius, with a 175 m exit margin |
+| Madison area | 18 km from a rounded city center independent of the private pins |
+| Travel confirmation | Two fixes at least 45 seconds apart and within 30 minutes, each certainly beyond 20 km |
+| Fix quality | Up to 250 m reported uncertainty and at most 120 seconds old |
+
+The app uses the reported accuracy when checking boundaries. **Allow Background Updates** uses Always authorization for geofence and significant-location notifications. In the background, confirming Travel depends on when iOS delivers the next fix. The **Update Location Now** button is available when sharing is on. The phone sends the coarse label, a city name for Travel and the fix timestamp. Home and School centers stay on the iPhone, and the public label expires after 24 hours without an update. [Apple Core Location](https://developer.apple.com/documentation/corelocation/getting-the-current-location-of-a-device)
+
+Run the representative classifier cases from the repository root with a temporary output path.
+
+```sh
+xcrun swiftc devices/HealthPreview/LocationClassification.swift devices/Tests/LocationClassificationTests.swift -o /tmp/portfolio-location-tests
+/tmp/portfolio-location-tests
+```
 
 The local preview enables the Bilibili app-open signal. In iPhone **Shortcuts → Automation**, create **App → 哔哩哔哩 → Is Opened → Run Immediately → Health Preview → Set Bilibili Presence** with **App Is Open** on. Create a second automation with **Is Closed** and **App Is Open** off. The signal has a 90-minute timeout and tells the preview only whether the app was opened or left.
 
@@ -82,26 +99,8 @@ From `backend`, run `pnpm install --frozen-lockfile`, `pnpm test`, then `pnpm pr
 
 The status Worker uses a SQLite-backed Durable Object, the configured Lanyard account and `MUSIC_PROVIDER=push`. It uses `WRITE_TOKEN` for existing shortcuts, `IPHONE_WRITE_TOKEN` for Health Preview, and `QQMUSIC_API_KEY` for the Tencent report. Set each secret privately with `pnpm exec wrangler secret put` and its binding name. To deploy a reviewed backend change, use `pnpm exec wrangler login` followed by `pnpm exec wrangler deploy --keep-vars` in `backend`.
 
-The public pages are served by the `thundermile-portfolio` Worker using [Cloudflare Workers Static Assets](https://developers.cloudflare.com/workers/static-assets/). `assets/profile-config.mjs` points at the existing status Worker. To publish the committed frontend independently of GitHub, run this from the repository root after installing the backend dependencies and signing in to Wrangler.
+GitHub Pages publishes the repository root of `main`. The independent copy is served by the `thundermile-portfolio` Worker using [Cloudflare Workers Static Assets](https://developers.cloudflare.com/workers/static-assets/). Both hosts use the existing status Worker. The portfolio pages and media are static and are served even when live status is unavailable.
 
-```sh
-(
-  set -eu
-  portfolio_wrangler="$PWD/backend/node_modules/.bin/wrangler"
-  portfolio_staging=$(mktemp -d)
-  trap 'rm -rf "$portfolio_staging"' EXIT
-  mkdir "$portfolio_staging/public"
-  git archive HEAD index.html assets experience projects | tar -xf - -C "$portfolio_staging/public"
-  cat > "$portfolio_staging/wrangler.json" <<'JSON'
-{
-  "name": "thundermile-portfolio",
-  "compatibility_date": "2026-11-28",
-  "workers_dev": true,
-  "preview_urls": false,
-  "assets": { "directory": "./public", "html_handling": "auto-trailing-slash" }
-}
-JSON
-  cd "$portfolio_staging"
-  "$portfolio_wrangler" deploy --config wrangler.json
-)
-```
+From the repository root, install the backend dependencies and sign in to Wrangler, then run `pnpm --dir backend deploy:site --preview`. It deploys static files from the local commit to Cloudflare, including the preview-only Arts template. Run without `--preview` to mirror the public pages. Add `--dry-run` to check the archive and Worker setup before publishing.
+
+After choosing a domain, add it as a Cloudflare zone and activate it with the registrar. In **Workers & Pages → thundermile-portfolio → Settings → Domains & Routes**, add the selected hostname as a **Custom Domain**. Cloudflare creates its DNS record and issues the certificate. Verify the new HTTPS URL and add the selected route to the deployment configuration for future deploys. [Cloudflare Custom Domains](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/)

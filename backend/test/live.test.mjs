@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { applyEvent, publicStatus } from "../src/state.mjs";
 import { saveHealthSummary } from "../src/health.mjs";
-import { bedtimeLine, heartAt, lastSleepLines, lastUpdateLine, musicLine, sleepObservation, workoutLine } from "../../assets/activity-display.mjs";
+import { bedtimeLine, heartAge, heartAt, lastSleepLines, lastUpdateLine, musicLine, sleepObservation, workoutLine } from "../../assets/activity-display.mjs";
 
 const base = Date.parse("2026-11-24T04:00:00Z");
 const iso = offset => new Date(base + offset).toISOString();
@@ -126,19 +126,22 @@ test("native type filters can refine a generic start without resetting its clock
 });
 
 test("heart samples retain the original measured-at time across mode switches, replays and expiry", () => {
-  const { send, status } = fixture();
+  const { rows, send, status } = fixture();
   assert.equal(heartAt(status(0).heart, base), null);
   assert.throws(() => send("heart", "reading", 0, { bpm: 99 }), /ISO 8601/);
-  send("heart", "reading", 0, { bpm: 99, measuredAt: iso(-21 * 60_000) });
+  assert.equal(send("heart", "reading", 0, { bpm: 99, measuredAt: iso(-120 * 60_000) }), false);
   assert.equal(status(0).heart, null);
-  send("heart", "reading", 0, { bpm: 99, measuredAt: iso(-3 * 60_000) });
-  assert.equal(heartAt(status(0).heart, base).expiresAt, base + 17 * 60_000);
+  send("heart", "reading", 0, { bpm: 99, measuredAt: iso(-38 * 60_000) });
+  rows.heart.expiresAt = base - 18 * 60_000; // A persisted row from the previous lifetime.
+  const delayed = heartAt(status(0).heart, base);
+  assert.equal(delayed.expiresAt, base + 82 * 60_000);
+  assert.equal(heartAge(delayed.measuredAt, base), "measured 38 min ago");
   send("workout", "start", 1000, { kind: "running" });
   send("heart", "reading", 2000, { bpm: 148, measuredAt: iso(1800) });
   const fresh = status(2200).heart;
   assert.equal(fresh.measuredAt, base + 1800);
   assert.equal(fresh.receivedAt, base + 2000);
-  const expiry = base + 1800 + 20 * 60_000;
+  const expiry = base + 1800 + 120 * 60_000;
   assert.equal(fresh.expiresAt, expiry);
   assert.equal(status(2200).lastUpdatedAt, fresh.measuredAt);
   assert.equal(heartAt(fresh, base + 2200).bpm, 148);
@@ -152,7 +155,9 @@ test("heart samples retain the original measured-at time across mode switches, r
   assert.equal(status(61_800).heart.expiresAt, expiry);
   assert.equal(status(61_800).heart.receivedAt, fresh.receivedAt);
   assert.equal(heartAt(fresh, expiry - 1), fresh);
+  assert.equal(heartAge(fresh.measuredAt, expiry - 1), "measured 119 min ago");
   assert.equal(heartAt(fresh, expiry), null);
+  assert.equal(heartAt({ ...fresh, expiresAt: expiry + 60_000 }, expiry), null);
   assert.equal(status(expiry).heart, null);
   assert.equal(JSON.stringify(status(43_000, { ...env, PUBLIC_HEART_RATE: "false" })).includes("bpm"), false);
   send("heart", "end", 46_000);
@@ -166,7 +171,7 @@ test("a shared heart reading dates the last update from measurement through expi
   send("heart", "reading", 0, { bpm: 80, measuredAt: iso(measured) });
   assert.equal(status(0).heart.bpm, 80);
   assert.equal(lastUpdateLine(status(0).lastUpdatedAt, base), "Last update 16m ago");
-  const expires = 4 * 60_000;
+  const expires = 104 * 60_000;
   assert.equal(status(expires).heart, null);
   assert.equal(status(expires).lastUpdatedAt, base + measured);
   assert.equal(status(expires, { ...env, PUBLIC_HEART_RATE: "false" }).lastUpdatedAt, undefined);
@@ -233,10 +238,17 @@ test("coarse location is independent of activity, skips out-of-order updates and
   assert.equal(rows.location.coordinates, undefined);
   assert.equal(send("location", "reading", 500, { place: "Home" }), false);
   send("location", "reading", 3000, { place: "Travel", city: "Madison" });
-  assert.equal(status(4000).location.label, "Travel · Madison");
-  assert.equal(status(86_403_000).location, undefined);
-  send("location", "end", 5000);
-  assert.equal(status(6000).location, undefined);
+  assert.equal(status(3500).location.label, "Madison");
+  rows.location.label = "Travel · Madison"; // Also normalize an existing stored label.
+  assert.equal(status(3600).location.label, "Madison");
+  send("location", "reading", 4000, { place: "Madison", city: "unused", coordinates: [1, 2] });
+  assert.deepEqual(status(4500).location, { label: "Madison", expiresAt: base + 86_404_000 });
+  send("location", "reading", 5000, { place: "Travel", city: "Milwaukee" });
+  assert.equal(status(6000).location.label, "Travel · Milwaukee");
+  assert.equal(status(86_405_000).location, undefined);
+  assert.equal(send("location", "reading", 86_406_000, { place: "Home", at: iso(5500) }), false);
+  send("location", "end", 7000);
+  assert.equal(status(8000).location, undefined);
 });
 
 test("private summary retries deduplicate and late revisions cannot overwrite a newer night", async () => {

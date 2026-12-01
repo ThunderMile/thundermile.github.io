@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f7f6ed">
+  <meta name="robots" content="noindex">
+  <title>Arts Preview | Mile Huang</title>
+  <link rel="icon" href="/assets/mark.png">
+  <link rel="stylesheet" href="/assets/site.css?v=20261201">
+  <script src="/assets/site.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="masthead"><div class="wrap header-row">
+    <a class="brand" href="/"><span class="monogram" aria-hidden="true">mh.</span> Mile Huang</a>
+    <nav aria-label="Main navigation"><a href="/">Home</a><a href="/experience/">Experience</a><a href="/projects/">Projects</a><a aria-current="page" href="/arts/">Arts</a></nav>
+  </div></header>
+  <main id="main" class="wrap experience art-preview">
+    <h1>Arts</h1>
+    <p class="case-intro">Gallery layout preview. Artwork will appear here after the files are selected.</p>
+    <div class="gallery">
+      <figure>
+        <div class="art-preview-placeholder" aria-hidden="true"></div>
+        <figcaption><h2>Drawings</h2></figcaption>
+      </figure>
+      <figure>
+        <div class="art-preview-placeholder" aria-hidden="true"></div>
+        <figcaption><h2>3D models</h2></figcaption>
+      </figure>
+      <figure>
+        <div class="art-preview-placeholder" aria-hidden="true"></div>
+        <figcaption><h2>Animation</h2></figcaption>
+      </figure>
+    </div>
+  </main>
+  <dialog class="lightbox" aria-label="Artwork preview"><button class="button" type="button" autofocus>Close</button><img alt=""></dialog>
+  <footer><div class="wrap footer-row"><span>Mile Huang</span><div class="footer-links">
+    <a href="https://github.com/MileHuang">GitHub</a><a href="https://www.linkedin.com/in/milemhuang/">LinkedIn</a><a href="https://mileh.itch.io/">itch.io</a>
+  </div></div></footer>
+</body>
+</html>

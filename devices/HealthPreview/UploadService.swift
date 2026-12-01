@@ -415,7 +415,7 @@ actor UploadService {
                 let musicStart = signal.source == .music && signal.action == "start"
                 let sharingOff = !ActivityPreferences.isEnabled(signal.source, for: origin)
                 let staleHeart = signal.source == .heart && signal.action == "reading" &&
-                    signal.measuredAt.map { Date.now.timeIntervalSince($0) >= 20 * 60 } == true
+                    signal.measuredAt.map { Date.now.timeIntervalSince($0) >= ActivitySignal.heartReadingLifetime } == true
                 if (signal.action == "reading" && sharingOff) ||
                     staleHeart || (musicStart && (sharingOff || Date.now.timeIntervalSince(signal.at) >= MusicSharing.lifetime)) {
                     try updateQueue(origin) { $0.jobs.removeAll { $0.id == job.id } }

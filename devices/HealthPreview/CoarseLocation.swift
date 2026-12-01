@@ -1,13 +1,13 @@
 import CoreLocation
 import MapKit
 import SwiftUI
+import UIKit
 
 enum PrivateRegion: String, CaseIterable, Identifiable, Codable {
     case home = "Home"
     case school = "School"
 
     var id: String { rawValue }
-    var radius: CLLocationDistance { self == .home ? 250 : 600 }
 }
 
 private struct RegionCenter: Codable {
@@ -25,26 +25,54 @@ final class CoarseLocation: NSObject, ObservableObject, @preconcurrency CLLocati
     @Published private(set) var authorization: CLAuthorizationStatus = .notDetermined
     @Published private(set) var label = ""
     @Published private(set) var message = ""
+    @Published private(set) var campus = CampusCoverage(rawValue: UserDefaults.standard.integer(forKey: "campusCoverage")) ?? .standard
     @Published private var regions: [PrivateRegion: RegionCenter] = [:]
     private var requestedRegion: PrivateRegion?
-    private var latestFix: Date = .distantPast
     private let manager = CLLocationManager()
+    // Rounded public city center for the metro area, independent of the private pins.
+    private let madisonCenter = CLLocation(latitude: 43.08, longitude: -89.39)
+    private let classificationKey = "coarseLocationClassification"
+    private var classification = LocationClassification()
     private var lookup: Task<Void, Never>?
+    private var confirmation: Task<Void, Never>?
+    private var nextAccuracyRequest = Date.distantPast
 
     private var folder: URL { URL.applicationSupportDirectory.appending(path: "PrivateRegions", directoryHint: .isDirectory) }
     private var file: URL { folder.appending(path: "regions.json") }
 
     private override init() {
         super.init()
-        if let data = try? Data(contentsOf: file) {
-            regions = (try? JSONDecoder().decode([PrivateRegion: RegionCenter].self, from: data)) ?? [:]
+        loadRegions()
+        if let data = UserDefaults.standard.data(forKey: classificationKey),
+           let saved = try? JSONDecoder().decode(LocationClassification.self, from: data),
+           let lastFix = saved.lastFix, Date.now.timeIntervalSince(lastFix) < 24 * 60 * 60 {
+            classification = saved
         }
         manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
         authorization = manager.authorizationStatus
         manager.delegate = self
     }
 
+    private func loadRegions() {
+        if let data = try? Data(contentsOf: file),
+           let saved = try? JSONDecoder().decode([PrivateRegion: RegionCenter].self, from: data) {
+            regions = saved
+        }
+    }
+
     func isConfigured(_ region: PrivateRegion) -> Bool { regions[region] != nil }
+
+    func setCampus(_ coverage: CampusCoverage) {
+        guard coverage != campus else { return }
+        campus = coverage
+        UserDefaults.standard.set(coverage.rawValue, forKey: "campusCoverage")
+        resetClassification()
+        restoreMonitoring(refresh: true)
+    }
+
+    private func radius(for region: PrivateRegion) -> CLLocationDistance {
+        region == .home ? LocationClassification.homeRadius : campus.meters
+    }
 
     func setRegion(_ region: PrivateRegion) {
         requestedRegion = region
@@ -66,6 +94,7 @@ final class CoarseLocation: NSObject, ObservableObject, @preconcurrency CLLocati
     func requestBackgroundAccess() { manager.requestAlwaysAuthorization() }
 
     func restoreMonitoring(refresh: Bool = false) {
+        if regions.isEmpty { loadRegions() }
         let enabled = ActivityPreferences.origin(for: .location) != nil
         let canMonitor = enabled && manager.authorizationStatus == .authorizedAlways
         if canMonitor && CLLocationManager.significantLocationChangeMonitoringAvailable() {
@@ -73,22 +102,45 @@ final class CoarseLocation: NSObject, ObservableObject, @preconcurrency CLLocati
         } else {
             manager.stopMonitoringSignificantLocationChanges()
         }
-        let monitored = Dictionary(uniqueKeysWithValues: manager.monitoredRegions.map { ($0.identifier, $0) })
-        for (id, region) in monitored where !canMonitor || PrivateRegion(rawValue: id).flatMap({ regions[$0] }) == nil {
-            manager.stopMonitoring(for: region)
-        }
-        if canMonitor && CLLocationManager.isMonitoringAvailable(for: CLCircularRegion.self) {
-            for (region, center) in regions {
-                if let previous = monitored[region.rawValue] as? CLCircularRegion,
-                   previous.center.latitude == center.latitude, previous.center.longitude == center.longitude,
-                   previous.radius == region.radius { continue }
-                let circle = CLCircularRegion(center: center.coordinate, radius: region.radius, identifier: region.rawValue)
-                manager.startMonitoring(for: circle)
-            }
-        }
+        restoreRegions(enabled: canMonitor && CLLocationManager.isMonitoringAvailable(for: CLCircularRegion.self))
         if enabled && refresh && [.authorizedAlways, .authorizedWhenInUse].contains(manager.authorizationStatus) {
             manager.requestLocation()
         }
+    }
+
+    private func restoreRegions(enabled: Bool) {
+        let local = "MadisonArea"
+        let departure = "MadisonDeparture"
+        let identifiers = Set(PrivateRegion.allCases.map(\.rawValue) + [local, departure])
+        var wanted: [String: CLCircularRegion] = [:]
+        if enabled {
+            for (region, center) in regions {
+                wanted[region.rawValue] = CLCircularRegion(center: center.coordinate, radius: radius(for: region), identifier: region.rawValue)
+            }
+            let radius = LocationClassification.madisonRadius
+            wanted[local] = CLCircularRegion(center: madisonCenter.coordinate, radius: radius, identifier: local)
+            wanted[departure] = CLCircularRegion(center: madisonCenter.coordinate, radius: radius + LocationClassification.departureMargin,
+                                                 identifier: departure)
+            wanted = wanted.filter { $0.value.radius <= manager.maximumRegionMonitoringDistance }
+        }
+        for monitored in manager.monitoredRegions where identifiers.contains(monitored.identifier) {
+            if let existing = monitored as? CLCircularRegion, let replacement = wanted[existing.identifier],
+               existing.center.latitude == replacement.center.latitude, existing.center.longitude == replacement.center.longitude,
+               existing.radius == replacement.radius {
+                wanted.removeValue(forKey: existing.identifier)
+            } else {
+                manager.stopMonitoring(for: monitored)
+            }
+        }
+        for circle in wanted.values { manager.startMonitoring(for: circle) }
+    }
+
+    private func resetClassification() {
+        classification = LocationClassification()
+        UserDefaults.standard.removeObject(forKey: classificationKey)
+        lookup?.cancel()
+        confirmation?.cancel()
+        confirmation = nil
     }
 
     func setSharing(_ enabled: Bool, origin: String) async {
@@ -97,7 +149,7 @@ final class CoarseLocation: NSObject, ObservableObject, @preconcurrency CLLocati
         if enabled {
             requestFix()
         } else {
-            lookup?.cancel()
+            resetClassification()
             label = ""
             message = ""
             do {
@@ -133,13 +185,28 @@ final class CoarseLocation: NSObject, ObservableObject, @preconcurrency CLLocati
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard let fix = locations.last, fix.horizontalAccuracy >= 0,
-              abs(fix.timestamp.timeIntervalSinceNow) < 120, fix.timestamp >= latestFix else { return }
-        latestFix = fix.timestamp
+        let now = Date.now
+        let fix = locations.filter {
+            CLLocationCoordinate2DIsValid($0.coordinate) &&
+                LocationClassification.accepts(timestamp: $0.timestamp, accuracy: $0.horizontalAccuracy, now: now)
+        }.max { $0.timestamp < $1.timestamp }
+        guard let fix else {
+            if manager.accuracyAuthorization == .reducedAccuracy {
+                requestedRegion = nil
+                message = "Turn on Precise Location in iPhone Settings to update the label."
+            } else if now >= nextAccuracyRequest && (requestedRegion != nil || ActivityPreferences.origin(for: .location) != nil) {
+                nextAccuracyRequest = now.addingTimeInterval(60)
+                manager.requestLocation()
+            } else if requestedRegion != nil {
+                requestedRegion = nil
+                message = "A more accurate location is needed to save this region."
+            }
+            return
+        }
         message = ""
         if let region = requestedRegion {
             requestedRegion = nil
-            guard fix.horizontalAccuracy <= region.radius / 2 else {
+            guard fix.horizontalAccuracy <= radius(for: region) / 2 else {
                 message = "A more accurate location is needed to set \(region.rawValue)."
                 return
             }
@@ -153,6 +220,7 @@ final class CoarseLocation: NSObject, ObservableObject, @preconcurrency CLLocati
                 try directory.setResourceValues(values)
                 try JSONEncoder().encode(updated).write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
                 regions = updated
+                resetClassification()
                 restoreMonitoring()
                 message = "\(region.rawValue) region saved on this iPhone."
             } catch {
@@ -160,28 +228,53 @@ final class CoarseLocation: NSObject, ObservableObject, @preconcurrency CLLocati
                 return
             }
         }
+        guard let origin = ActivityPreferences.origin(for: .location),
+              classification.lastFix.map({ $0 < fix.timestamp }) ?? true else { return }
         lookup?.cancel()
-        guard let origin = ActivityPreferences.origin(for: .location) else { return }
-        lookup = Task { await publish(fix, origin: origin) }
+        let evidence = LocationClassification.Fix(timestamp: fix.timestamp, accuracy: fix.horizontalAccuracy,
+            homeDistance: regions[.home].map { fix.distance(from: $0.location) },
+            schoolDistance: regions[.school].map { fix.distance(from: $0.location) },
+            madisonDistance: fix.distance(from: madisonCenter))
+        let place = classification.classify(evidence, campus: campus, now: now)
+        UserDefaults.standard.set(try? JSONEncoder().encode(classification), forKey: classificationKey)
+        requestDepartureConfirmation()
+        if let place { lookup = Task { await publish(place, fix: fix, origin: origin) } }
     }
 
-    private func publish(_ fix: CLLocation, origin: String) async {
-        let closest = regions.map { (region: $0.key, distance: fix.distance(from: $0.value.location)) }
-            .filter { $0.distance <= $0.region.radius }
-            .min { $0.distance < $1.distance }
-        let city = closest == nil ? await cityName(for: fix) : nil
-        let place = closest?.region.rawValue ?? city.map { _ in "Travel" }
-        guard !Task.isCancelled, ActivityPreferences.isEnabled(.location, for: origin),
-              (try? await UploadService.shared.configuredOrigin()) == origin else { return }
-        var signal = ActivitySignal(source: .location, action: place == nil ? "end" : "reading", at: .now)
-        signal.place = place
+    private func requestDepartureConfirmation() {
+        guard let since = classification.departureSince else {
+            confirmation?.cancel()
+            confirmation = nil
+            return
+        }
+        // A short one-shot follow-up is possible while open. In the background, wait for Core Location.
+        guard confirmation == nil, UIApplication.shared.applicationState == .active else { return }
+        let delay = max(1, since.addingTimeInterval(LocationClassification.confirmationDelay).timeIntervalSinceNow)
+        confirmation = Task {
+            do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+            confirmation = nil
+            if UIApplication.shared.applicationState == .active && classification.departureSince == since {
+                manager.requestLocation()
+            }
+        }
+    }
+
+    private func publish(_ place: CoarsePlace, fix: CLLocation, origin: String) async {
+        let city = place == .travel ? await cityName(for: fix) : nil
+        guard (try? await UploadService.shared.configuredOrigin()) == origin,
+              !Task.isCancelled, ActivityPreferences.isEnabled(.location, for: origin) else { return }
+        guard place != .travel || city != nil else {
+            message = "Waiting for a city name for the travel label."
+            return
+        }
+        var signal = ActivitySignal(source: .location, action: "reading", at: fix.timestamp)
+        signal.place = place.rawValue
         signal.city = city
-        label = city.map { "Travel · " + $0 } ?? place ?? ""
+        label = city.map { $0.caseInsensitiveCompare("Madison") == .orderedSame ? "Madison" : "Travel · " + $0 } ?? place.rawValue
         do {
             try await UploadService.shared.queueSignal(signal, for: origin)
             await BackgroundRetry.flush()
         } catch { message = error.localizedDescription }
-        if label.isEmpty { message = "No city label available for this location." }
     }
 
     private func cityName(for fix: CLLocation) async -> String? {
@@ -207,6 +300,9 @@ struct LocationSharingView: View {
                     Button("Set \(region.rawValue) Here") { location.setRegion(region) }
                     if location.isConfigured(region) { Text("\(region.rawValue) region set").font(.footnote) }
                 }
+                Picker("School coverage", selection: Binding(get: { location.campus }, set: location.setCampus)) {
+                    ForEach(CampusCoverage.allCases) { coverage in Text(coverage.label).tag(coverage) }
+                }
             }
             Section {
                 Toggle("Share coarse location", isOn: Binding(get: { sharing }, set: { enabled in
@@ -221,7 +317,7 @@ struct LocationSharingView: View {
                 if !location.label.isEmpty { LabeledContent("Label", value: location.label) }
                 if !location.message.isEmpty { Text(location.message) }
             } footer: {
-                Text("The backend receives Home, School or a city label. Your region coordinates stay on this iPhone.")
+                Text("The backend receives Home, School, Madison, or a travel city. Private zone centers stay on this iPhone.")
             }
         }
         .navigationTitle("Location Sharing")

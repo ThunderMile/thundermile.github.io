@@ -18,6 +18,7 @@
 		A00000000000000000000056 /* HealthDeliveryDiagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000048 /* HealthDeliveryDiagnostics.swift */; };
 		A00000000000000000000057 /* CoarseLocation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0000000000000000000004A /* CoarseLocation.swift */; };
 		A00000000000000000000058 /* MusicSharing.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0000000000000000000004B /* MusicSharing.swift */; };
+		A00000000000000000000059 /* LocationClassification.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0000000000000000000004C /* LocationClassification.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -39,6 +40,7 @@
 		A00000000000000000000049 /* DevelopmentInfo.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = DevelopmentInfo.plist; sourceTree = "<group>"; };
 		A0000000000000000000004A /* CoarseLocation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoarseLocation.swift; sourceTree = "<group>"; };
 		A0000000000000000000004B /* MusicSharing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicSharing.swift; sourceTree = "<group>"; };
+		A0000000000000000000004C /* LocationClassification.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationClassification.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -78,6 +80,7 @@
 				A00000000000000000000049 /* DevelopmentInfo.plist */,
 				A0000000000000000000004A /* CoarseLocation.swift */,
 				A0000000000000000000004B /* MusicSharing.swift */,
+				A0000000000000000000004C /* LocationClassification.swift */,
 			);
 			path = HealthPreview;
 			sourceTree = "<group>";
@@ -164,6 +167,7 @@
 				A00000000000000000000056 /* HealthDeliveryDiagnostics.swift in Sources */,
 				A00000000000000000000057 /* CoarseLocation.swift in Sources */,
 				A00000000000000000000058 /* MusicSharing.swift in Sources */,
+				A00000000000000000000059 /* LocationClassification.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

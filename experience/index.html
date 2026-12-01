@@ -4,25 +4,33 @@
   <meta name="theme-color" content="#f7f6ed">
   <meta name="description" content="Mile Huang’s experience with UW–Madison LOCI and Quantumera AI.">
   <title>Experience | Mile Huang</title><link rel="icon" href="../assets/mark.png">
-  <link rel="stylesheet" href="../assets/site.css?v=20261124">
+  <link rel="stylesheet" href="../assets/site.css?v=20261201">
 </head><body id="top">
   <a class="skip" href="#main">Skip to content</a>
   <header class="masthead"><div class="wrap header-row">
     <a class="brand" href="../index.html"><span class="monogram" aria-hidden="true">mh.</span> Mile Huang</a>
-    <nav aria-label="Main navigation"><a href="../index.html">Home</a><a aria-current="page" href="../experience/">Experience</a><a href="../projects/">Projects</a></nav>
+    <nav aria-label="Main navigation"><a href="../index.html">Home</a><a aria-current="page" href="./">Experience</a><a href="../projects/">Projects</a><!-- arts-preview-nav --></nav>
   </div></header>
   <main id="main" class="wrap experience">
     <h1>Experience</h1>
-    <article class="experience-project">
+    <article class="experience-project" id="widefield">
       <div class="project-intro"><p class="eyebrow">UW–Madison LOCI</p><h2>WideField Microscope Visualization</h2>
         <p>I brought microscope CAD assets into Unreal Engine 5.6 so users could explore the instrument and its optical components. You can select a mount to inspect it, step through the assembly, or build a layout on a virtual optical bench.</p>
-        <a class="text-link" href="../projects/widefield-assembly/">Project details and screenshots</a>
+        <div class="entry-links"><a class="button primary" href="../projects/widefield-assembly/#demo">Watch the Unreal demo</a><a class="text-link" href="../projects/widefield-assembly/">Read the case study</a></div>
       </div>
       <figure><video controls playsinline preload="metadata" width="1280" height="720" aria-label="WideField microscope demonstration" aria-describedby="demo-caption" poster="../assets/media/assembly-view.webp"><source src="../assets/media/widefield-demo.mp4" type="video/mp4"><a href="../assets/media/widefield-demo.mp4">Open the demo video</a></video>
         <figcaption id="demo-caption">Unreal Engine demo · 1 min 20 sec · Silent, with on-screen labels</figcaption></figure>
     </article>
-    <article class="experience-project portfolio-entry"><div class="project-intro"><h2>Quantumera AI</h2></div></article>
+    <article class="experience-project portfolio-entry" id="quantumera">
+      <div class="project-intro">
+        <h2>Quantumera AI</h2>
+        <p class="entry-meta">Software Development Engineer Intern · May–July 2025</p>
+        <p>The team needed to turn data from public APIs and transportation datasets into features for traffic modeling.</p>
+        <p>I built an ingestion service on Amazon EC2 that consumed Amazon SQS messages, combined them with records from DynamoDB, and wrote the results to Amazon S3. I used AWS Step Functions to orchestrate the pipeline and Spark on Amazon EMR to generate features for Elasticsearch.</p>
+        <p>A Redis cache I set up on Amazon ElastiCache lowered reported system latency by more than 40%. The pipeline supported traffic predictions that were evaluated in pilot simulations.</p>
+      </div>
+    </article>
   </main>
   <footer><div class="wrap footer-row"><span>Mile Huang</span><div class="footer-links">
-    <a href="https://github.com/ThunderMile">Personal GitHub</a><a href="https://github.com/MileHuang">School GitHub</a>
+    <a href="https://github.com/MileHuang">GitHub</a><a href="https://www.linkedin.com/in/milemhuang/">LinkedIn</a><a href="https://mileh.itch.io/">itch.io</a>
   </div></div></footer></body></html>

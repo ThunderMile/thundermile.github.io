@@ -39,6 +39,7 @@ final class PhoneAppDelegate: NSObject, UIApplicationDelegate {
     }
 
     func applicationProtectedDataDidBecomeAvailable(_ application: UIApplication) {
+        CoarseLocation.shared.restoreMonitoring()
         Task {
             await HealthBackground.shared.readAfterUnlock()
             await BackgroundRetry.flush(preferredSource: .heart)

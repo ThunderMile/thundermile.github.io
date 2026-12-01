@@ -5,7 +5,8 @@
   "scripts": {
     "preview": "node preview.mjs",
     "test": "node --test test/*.test.mjs",
-    "deploy": "wrangler deploy"
+    "deploy": "wrangler deploy",
+    "deploy:site": "sh deploy-site.sh"
   },
   "devDependencies": {
     "miniflare": "^4.20260730.0",

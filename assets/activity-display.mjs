@@ -18,9 +18,14 @@ export function lastUpdateLine(updatedAt, now) {
 }
 
 export function heartAt(sample, now) {
-  return sample && Number.isFinite(sample.bpm) && sample.bpm > 0 &&
+  return sample && Number.isInteger(sample.bpm) && sample.bpm > 0 && sample.bpm <= 300 &&
     Number.isFinite(sample.measuredAt) && sample.measuredAt <= now &&
-    Number.isFinite(sample.expiresAt) && now < sample.expiresAt ? sample : null;
+    Number.isFinite(sample.expiresAt) && now < Math.min(sample.expiresAt, sample.measuredAt + 120 * 60_000) ? sample : null;
+}
+
+export function heartAge(measuredAt, now) {
+  const minutes = Math.floor((now - measuredAt) / 60_000);
+  return minutes < 1 ? "measured just now" : `measured ${minutes} min ago`;
 }
 
 export function musicLine(music, now, recentQQMusic) {

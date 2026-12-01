@@ -1,4 +1,4 @@
-// Public, read-only endpoint for the GitHub Pages homepage.
+// Public, read-only endpoint for both portfolio hosts.
 export const statusUrl = "https://mile-portfolio-status.thundermile.workers.dev/api/status";
 
 // UW–Madison wall-clock times. Weekday numbers start at Sunday (0).

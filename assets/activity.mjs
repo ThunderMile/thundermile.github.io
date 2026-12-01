@@ -1,6 +1,6 @@
 import { statusUrl, schedule } from "./profile-config.mjs?v=20261124";
 import { scheduledClass } from "./schedule.mjs?v=20261124";
-import { bedtimeLine, heartAt, lastSleepLines, lastUpdateLine, musicLine, sleepObservation, workoutLine } from "./activity-display.mjs?v=20261128";
+import { bedtimeLine, heartAge, heartAt, lastSleepLines, lastUpdateLine, musicLine, sleepObservation, workoutLine } from "./activity-display.mjs?v=20261201";
 
 const byId = id => document.getElementById(id);
 const canvas = byId("character");
@@ -39,7 +39,9 @@ function updateHeart(sample, now) {
   const reading = heartAt(sample, now);
   const element = byId("heart");
   element.classList.toggle("heart-fresh", Boolean(reading));
-  const label = reading ? `${reading.bpm} BPM` : "Heart rate unavailable";
+  const bpm = reading ? `${reading.bpm} BPM` : "--";
+  const age = reading ? heartAge(reading.measuredAt, now) : "";
+  const label = reading ? `${bpm}, ${age}` : "Heart rate unavailable";
   if (element.getAttribute("aria-label") !== label) element.setAttribute("aria-label", label);
   if (reading) element.style.setProperty("--beat-duration", `${60 / reading.bpm}s`);
   const measuredAt = reading ? String(reading.measuredAt) : "";
@@ -48,7 +50,9 @@ function updateHeart(sample, now) {
     element.dataset.receivedAt = reading?.receivedAt ?? "";
     element.dataset.displayedAt = reading ? Date.now() : "";
   }
-  textAt("heart-value", reading ? label : "--");
+  textAt("heart-value", bpm);
+  byId("heart-age").hidden = !reading;
+  textAt("heart-age", age);
 }
 const fallbackIcon = new URL("./media/gamepad.png", import.meta.url).href;
 let shownGame, shownIcon;

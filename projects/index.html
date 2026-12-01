@@ -2,29 +2,54 @@
 <html lang="en"><head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f7f6ed">
-  <meta name="description" content="Projects by Mile Huang in agent development and scientific visualization.">
+  <meta name="description" content="Mile Huang’s personal planning agent and game development projects.">
   <title>Projects | Mile Huang</title><link rel="icon" href="../assets/mark.png">
-  <link rel="stylesheet" href="../assets/site.css?v=20261124">
+  <link rel="stylesheet" href="../assets/site.css?v=20261201">
 </head><body id="top">
   <a class="skip" href="#main">Skip to content</a>
   <header class="masthead"><div class="wrap header-row">
     <a class="brand" href="../index.html"><span class="monogram" aria-hidden="true">mh.</span> Mile Huang</a>
-    <nav aria-label="Main navigation"><a href="../index.html">Home</a><a href="../experience/">Experience</a><a aria-current="page" href="./">Projects</a></nav>
+    <nav aria-label="Main navigation"><a href="../index.html">Home</a><a href="../experience/">Experience</a><a aria-current="page" href="./">Projects</a><!-- arts-preview-nav --></nav>
   </div></header>
   <main id="main" class="wrap experience">
     <h1>Projects</h1>
-    <article class="experience-project portfolio-entry"><div class="project-intro">
-      <h2>Personal Planner Agent</h2>
-      <p>A runnable prototype that plans the day from goals, calendar events and tasks. It validates schedule conflicts and uses feedback about moved, skipped and accepted tasks to build preferences.</p>
-      <a class="text-link" href="https://github.com/MileHuang/Genshin-Agent">Source and development status</a>
-    </div></article>
-    <article class="experience-project portfolio-entry"><div class="project-intro">
-      <h2>WideField Microscope Visualization</h2>
-      <p>An Unreal Engine 5.6 project for UW–Madison LOCI. Explore the microscope, inspect optical components and assemble a layout on a virtual bench.</p>
-      <a class="text-link" href="widefield-assembly/">Project details and demo</a>
-    </div></article>
+    <article class="experience-project portfolio-entry" id="planner">
+      <div class="project-intro">
+        <h2>Personal Planner Agent</h2>
+        <p class="entry-meta">Runnable prototype · CLI and Streamlit</p>
+        <p>Give the planner a goal and it drafts a day around fixed calendar events, tasks, and weather. It checks the schedule for conflicts and learns preferences from repeated edits.</p>
+        <p>I built the planning and feedback flow, including the conflict checks and the memory layer that carries an accepted preference into the next plan.</p>
+        <div class="entry-links"><a class="text-link" href="https://github.com/MileHuang/Genshin-Agent">Source and run instructions</a></div>
+      </div>
+      <details class="planner-example">
+        <summary>See a sample plan</summary>
+        <p>The offline demo uses a fixed sample goal and mock calendar data to plan study time, a run, and an errand.</p>
+        <dl>
+          <div><dt>8:30–10:00 AM</dt><dd>Focused study session</dd></div>
+          <div><dt>4:30–5:15 PM</dt><dd>Outdoor run</dd></div>
+          <div><dt>5:30–6:10 PM</dt><dd>Grocery shopping</dd></div>
+        </dl>
+      </details>
+    </article>
+    <article class="experience-project portfolio-entry" id="pinball">
+      <div class="project-intro">
+        <h2>Long Pinball Way Home</h2>
+        <p class="entry-meta">Released · Windows · Unity</p>
+        <p>A single-player adventure where a stranded pinball rolls and bounces through three arcade tables to find its way home.</p>
+        <p>I handled art and sound design for the team. The release page has gameplay screenshots, a video, and the Windows build.</p>
+        <div class="entry-links"><a class="button primary" href="https://wavythefish.itch.io/long-pinball-way-home">See the game on itch.io</a></div>
+      </div>
+    </article>
+    <article class="experience-project portfolio-entry" id="shooter">
+      <div class="project-intro">
+        <h2>Third-Person Roguelike Shooter</h2>
+        <p class="entry-meta">In development</p>
+        <p>A two-person game project combining third-person combat with a roguelike run structure.</p>
+        <p>As programmer and co-designer, I implemented character movement, enemy AI, and the gameplay triggers for visual effects. <span lang="zh">邓雨寒</span> started the project and handles production, design, 3D modeling, and visual effects.</p>
+      </div>
+    </article>
   </main>
   <footer><div class="wrap footer-row"><span>Mile Huang</span><div class="footer-links">
-    <a href="https://github.com/ThunderMile">Personal GitHub</a><a href="https://github.com/MileHuang">School GitHub</a>
+    <a href="https://github.com/MileHuang">GitHub</a><a href="https://www.linkedin.com/in/milemhuang/">LinkedIn</a><a href="https://mileh.itch.io/">itch.io</a>
   </div></div></footer>
 </body></html>
