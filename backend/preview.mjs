@@ -73,7 +73,8 @@ const serve = async (req, res) => {
     let route = decodeURIComponent(url.pathname);
     if (route.endsWith("/")) route += "index.html";
     if (!(route === "/index.html" || route === "/experience/index.html" || route === "/projects/index.html" ||
-      route === "/projects/widefield-assembly/index.html" || route.startsWith("/assets/")) ||
+      route === "/projects/widefield-assembly/index.html" || route === "/projects/classnote-live/index.html" ||
+      route.startsWith("/assets/")) ||
       route.includes("\\") || route.includes("/.")) return res.writeHead(404).end();
     const file = resolve(site, "." + route);
     if (!file.startsWith(site + sep) || !mime[extname(file)]) return res.writeHead(404).end();
