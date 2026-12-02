@@ -76,15 +76,8 @@ const serve = async (req, res) => {
     if (route.includes("\\") || route.includes("/.")) return res.writeHead(404).end();
     const page = ["/index.html", "/experience/index.html", "/projects/index.html", "/projects/widefield-assembly/index.html",
       "/projects/classnote-live/index.html", "/arts/index.html"].includes(route);
-    if (page) {
-      const source = route === "/arts/index.html" ? join(base, "arts-preview.html.in") : join(site, route);
-      const html = (await readFile(source, "utf8")).replace("<!-- arts-preview-nav -->", '<a href="/arts/">Arts</a>');
-      res.writeHead(200, { "Content-Type": mime[".html"], "Content-Length": Buffer.byteLength(html), "Cache-Control": "no-store" });
-      return res.end(req.method === "HEAD" ? undefined : html);
-    }
-    const artsAsset = route.startsWith("/arts/");
-    if (!artsAsset && !route.startsWith("/assets/")) return res.writeHead(404).end();
-    const file = resolve(artsAsset ? base : site, "." + route);
+    if (!page && !route.startsWith("/arts/") && !route.startsWith("/assets/")) return res.writeHead(404).end();
+    const file = resolve(site, "." + route);
     if (!file.startsWith(site + sep) || !mime[extname(file)]) return res.writeHead(404).end();
     const { size } = await stat(file);
     const headers = { "Content-Type": mime[extname(file)], "Accept-Ranges": "bytes", "Cache-Control": "no-store" };
