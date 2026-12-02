@@ -36,7 +36,8 @@ const runtime = new Miniflare({
 });
 await runtime.ready;
 const mime = { ".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript",
-  ".mjs": "text/javascript", ".png": "image/png", ".webp": "image/webp", ".mp4": "video/mp4", ".ttf": "font/ttf" };
+  ".mjs": "text/javascript", ".png": "image/png", ".webp": "image/webp", ".mp4": "video/mp4", ".ttf": "font/ttf",
+  ".glb": "model/gltf-binary", ".jpg": "image/jpeg", ".txt": "text/plain" };
 const port = Number(process.env.PORT || 8768);
 const serve = async (req, res) => {
   try {
@@ -72,11 +73,18 @@ const serve = async (req, res) => {
     if (!["GET", "HEAD"].includes(req.method)) return res.writeHead(405).end();
     let route = decodeURIComponent(url.pathname);
     if (route.endsWith("/")) route += "index.html";
-    if (!(route === "/index.html" || route === "/experience/index.html" || route === "/projects/index.html" ||
-      route === "/projects/widefield-assembly/index.html" || route === "/projects/classnote-live/index.html" ||
-      route.startsWith("/assets/")) ||
-      route.includes("\\") || route.includes("/.")) return res.writeHead(404).end();
-    const file = resolve(site, "." + route);
+    if (route.includes("\\") || route.includes("/.")) return res.writeHead(404).end();
+    const page = ["/index.html", "/experience/index.html", "/projects/index.html", "/projects/widefield-assembly/index.html",
+      "/projects/classnote-live/index.html", "/arts/index.html"].includes(route);
+    if (page) {
+      const source = route === "/arts/index.html" ? join(base, "arts-preview.html.in") : join(site, route);
+      const html = (await readFile(source, "utf8")).replace("<!-- arts-preview-nav -->", '<a href="/arts/">Arts</a>');
+      res.writeHead(200, { "Content-Type": mime[".html"], "Content-Length": Buffer.byteLength(html), "Cache-Control": "no-store" });
+      return res.end(req.method === "HEAD" ? undefined : html);
+    }
+    const artsAsset = route.startsWith("/arts/");
+    if (!artsAsset && !route.startsWith("/assets/")) return res.writeHead(404).end();
+    const file = resolve(artsAsset ? base : site, "." + route);
     if (!file.startsWith(site + sep) || !mime[extname(file)]) return res.writeHead(404).end();
     const { size } = await stat(file);
     const headers = { "Content-Type": mime[extname(file)], "Accept-Ranges": "bytes", "Cache-Control": "no-store" };

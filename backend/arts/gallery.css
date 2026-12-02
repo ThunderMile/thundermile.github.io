@@ -1,0 +1,56 @@
+.arts {
+  width: min(92%, 76rem);
+  padding-block: clamp(1.8rem, 4vw, 4rem);
+}
+.arts > h1 { margin-bottom: clamp(1rem, 2vw, 1.8rem); }
+.arts > section + section {
+  border-top: 1px solid #aab2ac;
+  margin-top: clamp(3rem, 7vw, 6rem);
+  padding-top: clamp(1.4rem, 3vw, 3rem);
+}
+.scene-player { background: #212e34; color: var(--cream); border: 1px solid var(--edge); }
+.viewport { position: relative; height: clamp(19rem, 54vw, 67svh); isolation: isolate; }
+#landscape { display: block; width: 100%; height: 100%; touch-action: none; }
+#landscape:focus-visible { outline-offset: -4px; }
+.scene-status {
+  position: absolute; inset: 50% auto auto 50%; transform: translate(-50%, -50%);
+  margin: 0; padding: .7rem 1rem; background: #212e34ed; text-align: center;
+}
+.scene-controls {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .8rem;
+  padding: .55rem .8rem; font-size: .94rem;
+}
+.scene-controls label { display: inline-flex; gap: .45rem; align-items: center; }
+.scene-controls button,.scene-controls select {
+  background: #293943; color: #fff; padding: .38rem .6rem; border: 1px solid #809095;
+  min-height: 2.35rem; border-radius: 0;
+}
+.scene-controls button:hover,.scene-controls select:hover { background: #3c505c; }
+.scene-controls input { width: clamp(3.8rem, 10vw, 7.5rem); accent-color: #d6e4ce; }
+.view-tip { color: #d1dcda; font-size: .9rem; }
+#expand { margin-left: auto; }
+.scene-player:fullscreen { display: flex; flex-direction: column; }
+.scene-player:fullscreen .viewport { flex: 1; height: auto; min-height: 0; }
+.work-caption {
+  display: flex; justify-content: space-between; align-items: baseline;
+  gap: .45rem 2rem; flex-wrap: wrap; margin-block: 1rem 1.3rem;
+}
+.work-caption h2 { font-size: clamp(1.5rem, 3.3vw, 2.8rem); letter-spacing: -.05em; line-height: 1.08; }
+.work-caption p,.work-caption details { max-width: 42rem; line-height: 1.5; }
+.work-caption .medium,.arts figcaption { font: .92rem/1.5 var(--mono); color: var(--muted); }
+.work-caption p + p,.work-caption details { margin-top: .4rem; }
+.work-caption summary { color: var(--blue); width: fit-content; }
+.work-caption details p { margin-top: .5rem; }
+.drawing figure { display: grid; justify-items: center; padding: clamp(1rem,3vw,2.5rem); background: #e6e7dc; }
+.drawing .shot-link { max-width: min(100%, 36rem); }
+.arts .shot-link img { width: 100%; height: auto; }
+.arts .shot-link:hover { outline: 2px solid var(--blue); outline-offset: 2px; }
+.arts + .lightbox img { width: auto; height: auto; max-width: 88vw; max-height: 82svh; object-fit: contain; }
+@media (max-width: 700px) {
+  .arts { width: 94%; }
+  .viewport { height: clamp(17rem, 66vw, 23rem); }
+  .work-caption { display: grid; }
+  .scene-controls { gap: .4rem .6rem; }
+  .view-tip { order: 1; width: 100%; }
+  #expand { margin-left: 0; }
+}

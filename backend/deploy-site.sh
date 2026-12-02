@@ -24,6 +24,8 @@ tar -xf "$staging/site.tar" -C "$staging/public"
 if [ "$preview" = true ]; then
   worker_name=thundermile-portfolio-preview
   mkdir "$staging/public/arts"
+  git -C "$repo" archive "$revision:backend/arts" > "$staging/arts.tar"
+  tar -xf "$staging/arts.tar" -C "$staging/public/arts"
   git -C "$repo" show "$revision:backend/arts-preview.html.in" > "$staging/public/arts/index.html"
   for file in index.html experience/index.html projects/index.html projects/widefield-assembly/index.html projects/classnote-live/index.html; do
     sed 's|<!-- arts-preview-nav -->|<a href="/arts/">Arts</a>|' "$staging/public/$file" > "$staging/page.html"

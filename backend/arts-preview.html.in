@@ -5,10 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f7f6ed">
   <meta name="robots" content="noindex">
-  <title>Arts Preview | Mile Huang</title>
+  <meta name="description" content="An interactive river landscape, a canyon drawing, and two collages by Mile Huang.">
+  <title>Arts | Mile Huang</title>
   <link rel="icon" href="/assets/mark.png">
   <link rel="stylesheet" href="/assets/site.css?v=20261201">
+  <link rel="stylesheet" href="/arts/gallery.css">
   <script src="/assets/site.js" defer></script>
+  <script src="/arts/scene/viewer.js" type="module"></script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -16,23 +19,53 @@
     <a class="brand" href="/"><span class="monogram" aria-hidden="true">mh.</span> Mile Huang</a>
     <nav aria-label="Main navigation"><a href="/">Home</a><a href="/experience/">Experience</a><a href="/projects/">Projects</a><a aria-current="page" href="/arts/">Arts</a></nav>
   </div></header>
-  <main id="main" class="wrap experience art-preview">
+  <main id="main" class="wrap experience arts">
     <h1>Arts</h1>
-    <p class="case-intro">Gallery layout preview. Artwork will appear here after the files are selected.</p>
-    <div class="gallery">
-      <figure>
-        <div class="art-preview-placeholder" aria-hidden="true"></div>
-        <figcaption><h2>Drawings</h2></figcaption>
-      </figure>
-      <figure>
-        <div class="art-preview-placeholder" aria-hidden="true"></div>
-        <figcaption><h2>3D models</h2></figcaption>
-      </figure>
-      <figure>
-        <div class="art-preview-placeholder" aria-hidden="true"></div>
-        <figcaption><h2>Animation</h2></figcaption>
-      </figure>
-    </div>
+    <section aria-labelledby="river-title">
+      <div class="scene-player" id="player">
+        <div class="viewport">
+          <canvas id="landscape" tabindex="0" aria-label="Waterfall retreat. Drag to orbit or use the arrow keys. Pinch, scroll, or use plus and minus to zoom."></canvas>
+          <p class="scene-status" id="scene-status" role="status">Loading the river landscape…</p>
+          <noscript><p class="scene-status">Enable JavaScript to explore the 3D scene.</p></noscript>
+        </div>
+        <div class="scene-controls" aria-label="Scene controls" hidden>
+          <label>View <select id="camera"><option value="river">Riverbank</option><option value="boat">Ride the boat</option><option value="wheel">Waterwheel</option></select></label>
+          <label>Mist <input type="range" id="mist" min="0" max="400" step="10" value="90"></label>
+          <button type="button" id="scene-motion">Pause</button>
+          <button type="button" id="reset">Reset view</button>
+          <span class="view-tip">Drag to orbit · Scroll or pinch to zoom</span>
+          <button type="button" id="expand" hidden>Full screen</button>
+        </div>
+      </div>
+      <div class="work-caption">
+        <h2 id="river-title">Waterfall retreat</h2>
+        <div><p class="medium">Interactive 3D environment · Three.js, Blender</p>
+          <p>I shaped the riverbed, modeled the waterwheel and its frame, and animated the boat, mist, and falls.</p>
+          <details><summary>Scene credits</summary>
+            <p>Made for Computer Graphics at UW–Madison. Water rendering adapts the Three.js Water2 example.
+              The <a href="https://www.turbosquid.com/3d-models/medieval-hut-3ds-free/668440">medieval hut</a> and
+              <a href="https://www.turbosquid.com/3d-models/wooden-rowboat-3d-2295812">wooden rowboat</a> are models from TurboSquid.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+    <section class="drawing" aria-labelledby="canyon-title">
+      <div class="work-caption"><h2 id="canyon-title">Canyon study</h2><p class="medium">Drawing</p></div>
+      <figure><a class="shot-link" href="media/canyon.webp" aria-label="Enlarge Canyon study">
+        <img src="media/canyon-small.webp" alt="Dark, densely hatched cliff faces frame a narrow opening of white sky." width="1136" height="1408" loading="lazy">
+      </a></figure>
+    </section>
+    <section class="collages" aria-labelledby="collage-title">
+      <div class="work-caption"><h2 id="collage-title">Natural World</h2><p class="medium">Collage · Two works</p></div>
+      <div class="gallery">
+        <figure><a class="shot-link" href="media/collage-1.webp" aria-label="Enlarge Natural World, collage 1">
+          <img src="media/collage-1-small.webp" alt="A dark figure faces a pavilion amid layered mountains and a star-filled sky." width="2550" height="3300" loading="lazy">
+        </a><figcaption>Collage 1</figcaption></figure>
+        <figure><a class="shot-link" href="media/collage-2.webp" aria-label="Enlarge Natural World, collage 2">
+          <img src="media/collage-2-small.webp" alt="A lone figure stands beneath a streetlight on a walkway fractured by bright reflections." width="2550" height="3300" loading="lazy">
+        </a><figcaption>Collage 2</figcaption></figure>
+      </div>
+    </section>
   </main>
   <dialog class="lightbox" aria-label="Artwork preview"><button class="button" type="button" autofocus>Close</button><img alt=""></dialog>
   <footer><div class="wrap footer-row"><span>Mile Huang</span><div class="footer-links">
