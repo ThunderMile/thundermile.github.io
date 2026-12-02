@@ -2,17 +2,24 @@ import * as T from "./engine.js";
 export function riverZ(x) {
   return 5 * Math.sin(0.2 * x);
 }
-function bankDistance(x, z) {
+export function bankDistance(x, z) {
   const offset = z - riverZ(x);
   // The wheel occupies a small inlet on the mill side of the channel.
   return Math.abs(offset) - (offset > 0 ? 1.85 * Math.exp(-.055 * (x + 6) ** 2) : 0);
+}
+export function millPath(x, z) {
+  const pathX = 7.4 - .22 * (z + 5.5) + .3 * Math.sin(.72 * z);
+  return (1 - T.MathUtils.smoothstep(Math.abs(x - pathX), .35, 1.15))
+    * T.MathUtils.smoothstep(z, -7.5, -5.4) * (1 - T.MathUtils.smoothstep(z, -.7, .8));
 }
 export function groundHeight(x, z) {
   const bank = bankDistance(x, z);
   const slope = T.MathUtils.smoothstep(bank, 1.0, 6.8);
   const field = T.MathUtils.smoothstep(bank, 4.7, 9);
   const undulation = .26 * Math.sin(.3 * x + .18 * z) + .18 * Math.sin(.47 * z - .17 * x);
-  return -.72 + 2.12 * slope + field * (undulation + .07 * Math.sin(2.1 * x) * Math.cos(1.6 * z));
+  const verge = T.MathUtils.smoothstep(Math.max(Math.abs(x),Math.abs(z)), 18, 37);
+  const rise = verge * (1.6 + .9 * Math.sin(x*.23+z*.11) + .68 * Math.cos(z*.31-x*.08));
+  return -.72 + 2.12 * slope + field * (rise + undulation + .07 * Math.sin(2.1 * x) * Math.cos(1.6 * z));
 }
 export function makeGround(grass, rock) {
   const geometry = new T.PlaneGeometry(64, 60, 152, 144);
@@ -37,8 +44,7 @@ export function makeGround(grass, rock) {
     positions.setY(i, groundHeight(x, z));
     color.copy(silt).lerp(gravel, T.MathUtils.smoothstep(bank, 2.2, 5.2));
     color.lerp(meadow, T.MathUtils.smoothstep(bank + .24 * Math.sin(x * 1.8), 4.7, 6.5));
-    const pathX = 7.4 - .22 * (z + 5.5) + .3 * Math.sin(.72 * z);
-    const path = (1 - T.MathUtils.smoothstep(Math.abs(x - pathX), .35, 1.15)) * T.MathUtils.smoothstep(z, -7.5, -5.4) * (1 - T.MathUtils.smoothstep(z, -.7, .8));
+    const path = millPath(x,z);
     color.lerp(gravel, path * .86);
     sediment[i] = Math.max(path, 1 - T.MathUtils.smoothstep(bank + .21 * Math.sin(x * 2.5), 4.6, 6.4));
     color.multiplyScalar(.92 + .08 * Math.sin(x * .8 + Math.cos(z * .6))).toArray(colors, i * 3);
@@ -59,9 +65,14 @@ export function makeGround(grass, rock) {
       "#include <begin_vertex>", "#include <begin_vertex>\nvSediment = sediment;");
     shader.fragmentShader = "uniform sampler2D bankRock; varying float vSediment;\n" + shader.fragmentShader.replace(
       "#include <map_fragment>", `
-        vec3 turf = texture2D(map, vMapUv).rgb;
+        // Crossfade differently oriented patches of the original grass photo
+        // so that a repeating tuft doesn't march across the clearing in rows.
+        float tuftMix = mistNoise(vMapUv*.64);
+        vec2 turned = mat2(.8,.6,-.6,.8) * vMapUv * .71 + vec2(.31,.72);
+        vec3 turf = mix(texture2D(map, vMapUv).rgb, texture2D(map, turned).rgb, smoothstep(.26,.74,tuftMix));
         float lightness = dot(turf, vec3(.27,.57,.16));
         turf = mix(vec3(lightness),turf,.73);
+        turf *= mix(vec3(.81,.90,.73),vec3(1.16,1.06,.87),mistNoise(vMapUv*.33+7.2));
         vec3 gravel = texture2D(bankRock, vMapUv * 2.3).rgb;
         diffuseColor.rgb *= mix(turf,gravel, smoothstep(.06,.94,vSediment));
       `);
@@ -113,6 +124,7 @@ export function makeRiverbank(rock) {
     }
   }
   const rockCount = indices.length;
+  const sedge = new T.Color(0x747c49), drySedge = new T.Color(0xafa169);
   for (let clump = 0; clump < 78; clump++) {
     const cx = -18 + 36 * random(),
       cz = riverZ(cx) + (random() < .5 ? -1 : 1) * (4.8 + 1.85 * random());
@@ -123,10 +135,10 @@ export function makeRiverbank(rock) {
       const angle = random() * 2 * Math.PI,
         dx = Math.cos(angle),
         dz = Math.sin(angle);
-      const h = .29 + random() * .7,
+      const h = .26 + random() * .61,
         w = .024 + random() * .027;
-      const color = new T.Color().setHSL(.19 + random() * .038, .31, .23 + random() * .12);
-      const tipColor = color.clone().lerp(new T.Color(0xd3bb74), .45);
+      const color = sedge.clone().lerp(drySedge, random()*.42).multiplyScalar(.69+random()*.29);
+      const tipColor = color.clone().lerp(drySedge, .29);
       const a = vertex(x + dz * w, y, z - dx * w, color),
         b = vertex(x - dz * w, y, z + dx * w, color);
       const c = vertex(x + .13 * dx + dz * w * .52, y + h * .65, z + .13 * dz - dx * w * .52, tipColor);

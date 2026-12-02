@@ -1,6 +1,7 @@
 import * as T from "./engine.js";
 import { makeCat, makeGround, makeRiverbank, makeRod, riverZ } from "./landscape.js";
-import { mistOnSolid } from "./atmosphere.js";
+import { makeMistySky, mistOnSolid } from "./atmosphere.js";
+import { makeMeadow } from "./meadow.js";
 import { makeRiver, waterfallMaterial } from "./water.js";
 import { extendCliff } from "./valley.js";
 import { makeCameraBounds } from "./camera-bounds.js";
@@ -62,16 +63,16 @@ async function openScene() {
     place("mountain", -18, -5, 0, 5), place("struct", -8.5, 2.65, 3, 1.45, Math.PI / 6),
     place("hut", 8, 1.44, -10, 0.3)
   ]);
-  scene.background = sky;
   scene.environment = sky;
   scene.environmentIntensity = .65;
   let rock;
   mountain.traverse(node => { if (node.isMesh) rock = node.material.map; });
-  scene.add(makeGround(grass,rock), makeRiverbank(rock), makeCat(), makeRod());
+  const meadow = makeMeadow(narrowScreen);
+  scene.add(makeGround(grass,rock), makeRiverbank(rock), meadow, makeCat(), makeRod());
   const materials = new Set();
   scene.traverse(object => {
     if (!object.isMesh) return;
-    object.castShadow = true;
+    object.castShadow = object.parent !== meadow;
     object.receiveShadow = true;
     const mats = Array.isArray(object.material) ? object.material : [object.material];
     for (const mat of mats) materials.add(mat);
@@ -84,7 +85,7 @@ async function openScene() {
     mistOnSolid(material,air);
   }
   const cliff = extendCliff(mountain);
-  scene.add(cliff);
+  scene.add(cliff, makeMistySky(sky,air));
   const bounds = makeCameraBounds([mountain,cliff]);
   const water = makeRiver(flowMap,normal,air,narrowScreen ? 256 : 512);
   scene.add(water);
