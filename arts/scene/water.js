@@ -23,11 +23,11 @@ export function makeRiver(flowMap, normal, uniforms, resolution) {
         vec2 n2 = texture2D(tNormalMap0,uv.yx * vec2(.34,.29) - vec2(.013,.105)*sceneTime).gr - .5;
         vec2 slope = tangent*(n1.x + .36*n2.x) + across*(n1.y + .36*n2.y);
         vec2 screen = vCoord.xy / vCoord.w;
-        vec2 distortion = clamp(slope*.041,vec2(-.025),vec2(.025));
+        vec2 distortion = clamp(slope*.034,vec2(-.021),vec2(.021));
         vec3 reflection = texture2D(tReflectionMap,clamp(vec2(1.-screen.x,screen.y)+distortion,.003,.997)).rgb;
         vec3 bottom = texture2D(tRefractionMap,clamp(screen+distortion,.003,.997)).rgb;
         float deep = 1.0-smoothstep(1.0,4.9,bank);
-        vec3 body = mix(bottom, vec3(.030,.165,.147), .34+.52*deep);
+        vec3 body = mix(bottom, vec3(.039,.091,.071), .23+.52*deep);
         vec3 n = normalize(vec3(slope.x*.65,1.,slope.y*.65));
         float facing = clamp(dot(normalize(vToEye),n),0.,1.);
         vec3 color = mix(body,reflection,.13+.57*pow(1.-facing,3.));

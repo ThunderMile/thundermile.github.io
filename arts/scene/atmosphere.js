@@ -34,7 +34,11 @@ export const mistGLSL = `
   }`;
 
 export function mistOnSolid(material, uniforms) {
-  material.onBeforeCompile = shader => {
+  const prepare = material.onBeforeCompile.bind(material);
+  const key = material.customProgramCacheKey();
+  material.customProgramCacheKey = () => key + "/river-mist";
+  material.onBeforeCompile = (shader, renderer) => {
+    prepare(shader, renderer);
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = "varying vec3 mistSurface;\n" + shader.vertexShader.replace(
       "#include <project_vertex>", "#include <project_vertex>\nmistSurface = (modelMatrix * vec4(transformed,1.)).xyz;");

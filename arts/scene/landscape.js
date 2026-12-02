@@ -7,21 +7,22 @@ function bankDistance(x, z) {
   // The wheel occupies a small inlet on the mill side of the channel.
   return Math.abs(offset) - (offset > 0 ? 1.85 * Math.exp(-.055 * (x + 6) ** 2) : 0);
 }
-function groundHeight(x, z) {
+export function groundHeight(x, z) {
   const bank = bankDistance(x, z);
   const slope = T.MathUtils.smoothstep(bank, 1.0, 6.8);
   const field = T.MathUtils.smoothstep(bank, 4.7, 9);
   const undulation = .26 * Math.sin(.3 * x + .18 * z) + .18 * Math.sin(.47 * z - .17 * x);
   return -.72 + 2.12 * slope + field * (undulation + .07 * Math.sin(2.1 * x) * Math.cos(1.6 * z));
 }
-export function makeGround(grass) {
+export function makeGround(grass, rock) {
   const geometry = new T.PlaneGeometry(64, 60, 152, 144);
   geometry.rotateX(-Math.PI / 2);
   const positions = geometry.attributes.position;
   const colors = new Float32Array(positions.count * 3);
+  const sediment = new Float32Array(positions.count);
   const silt = new T.Color(0x79725a);
   const gravel = new T.Color(0xb4a086);
-  const meadow = new T.Color(0x94a268);
+  const meadow = new T.Color(0xb9b69a);
   const color = new T.Color();
   for (let i = 0; i < positions.count; i++) {
     // Keep the dense grid around the mill and stretch its outer rows to the hills.
@@ -31,6 +32,7 @@ export function makeGround(grass) {
     const z = oz + Math.sign(oz) * 1.5 * Math.max(0, Math.abs(oz) - 20);
     positions.setX(i, x);
     positions.setZ(i, z);
+    geometry.attributes.uv.setXY(i, x * .29, z * .29);
     const bank = bankDistance(x, z);
     positions.setY(i, groundHeight(x, z));
     color.copy(silt).lerp(gravel, T.MathUtils.smoothstep(bank, 2.2, 5.2));
@@ -38,34 +40,51 @@ export function makeGround(grass) {
     const pathX = 7.4 - .22 * (z + 5.5) + .3 * Math.sin(.72 * z);
     const path = (1 - T.MathUtils.smoothstep(Math.abs(x - pathX), .35, 1.15)) * T.MathUtils.smoothstep(z, -7.5, -5.4) * (1 - T.MathUtils.smoothstep(z, -.7, .8));
     color.lerp(gravel, path * .86);
+    sediment[i] = Math.max(path, 1 - T.MathUtils.smoothstep(bank + .21 * Math.sin(x * 2.5), 4.6, 6.4));
     color.multiplyScalar(.92 + .08 * Math.sin(x * .8 + Math.cos(z * .6))).toArray(colors, i * 3);
   }
   geometry.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
+  geometry.setAttribute("sediment", new T.Float32BufferAttribute(sediment, 1));
   geometry.computeVertexNormals();
   grass.wrapS = grass.wrapT = T.RepeatWrapping;
-  grass.repeat.set(6, 6);
-  const ground = new T.Mesh(geometry, new T.MeshStandardMaterial({
+  grass.colorSpace = "srgb";
+  const material = new T.MeshStandardMaterial({
     map: grass,
     vertexColors: true,
     roughness: .96
-  }));
+  });
+  material.onBeforeCompile = shader => {
+    shader.uniforms.bankRock = {value: rock};
+    shader.vertexShader = "attribute float sediment; varying float vSediment;\n" + shader.vertexShader.replace(
+      "#include <begin_vertex>", "#include <begin_vertex>\nvSediment = sediment;");
+    shader.fragmentShader = "uniform sampler2D bankRock; varying float vSediment;\n" + shader.fragmentShader.replace(
+      "#include <map_fragment>", `
+        vec3 turf = texture2D(map, vMapUv).rgb;
+        float lightness = dot(turf, vec3(.27,.57,.16));
+        turf = mix(vec3(lightness),turf,.73);
+        vec3 gravel = texture2D(bankRock, vMapUv * 2.3).rgb;
+        diffuseColor.rgb *= mix(turf,gravel, smoothstep(.06,.94,vSediment));
+      `);
+  };
+  const ground = new T.Mesh(geometry,material);
   ground.receiveShadow = true;
   return ground;
 }
 
 // Bake stones and individual reed blades into one small mesh. All views see the
 // same bank, and adding a clump costs no additional draw call.
-export function makeRiverbank() {
+export function makeRiverbank(rock) {
   let state = 5109;
   function random() {
     state = Math.imul(1664525, state) + 1013904223 >>> 0;
     return state / 4294967296;
   }
-  const points = [],
+  const points = [], uvs = [],
     colors = [],
     indices = [];
   function vertex(x, y, z, color) {
     points.push(x, y, z);
+    uvs.push(x * .62 + y * .21, z * .62 - y * .46);
     colors.push(color.r, color.g, color.b);
     return points.length / 3 - 1;
   }
@@ -75,7 +94,7 @@ export function makeRiverbank() {
     const z = riverZ(x) + side * (3.7 + random() * 3.8);
     const y = groundHeight(x, z);
     const radius = .075 + random() ** 2 * .49;
-    const tone = new T.Color().setHSL(.11 + random() * .06, .12, .12 + random() * .15);
+    const tone = new T.Color().setHSL(.11 + random() * .06, .09, .48 + random() * .32);
     const elongation = .7 + random() * .85;
     const rings = [];
     for (let row = 0; row < 3; row++) {
@@ -93,6 +112,7 @@ export function makeRiverbank() {
       if (k > 0 && k < 6) indices.push(rings[2][0], rings[2][k + 1], rings[2][k]);
     }
   }
+  const rockCount = indices.length;
   for (let clump = 0; clump < 78; clump++) {
     const cx = -18 + 36 * random(),
       cz = riverZ(cx) + (random() < .5 ? -1 : 1) * (4.8 + 1.85 * random());
@@ -117,14 +137,19 @@ export function makeRiverbank() {
   }
   const geometry = new T.BufferGeometry();
   geometry.setAttribute("position", new T.Float32BufferAttribute(points, 3));
+  geometry.setAttribute("uv", new T.Float32BufferAttribute(uvs,2));
   geometry.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
   geometry.setIndex(indices);
+  geometry.addGroup(0,rockCount,0);
+  geometry.addGroup(rockCount,indices.length-rockCount,1);
   geometry.computeVertexNormals();
-  const bank = new T.Mesh(geometry, new T.MeshStandardMaterial({
+  const stone = new T.MeshStandardMaterial({map:rock, bumpMap:rock, bumpScale:.035, vertexColors:true, roughness:.84});
+  const leaves = new T.MeshStandardMaterial({
     vertexColors: true,
     side: T.DoubleSide,
     roughness: .91
-  }));
+  });
+  const bank = new T.Mesh(geometry,[stone,leaves]);
   bank.receiveShadow = true;
   return bank;
 }

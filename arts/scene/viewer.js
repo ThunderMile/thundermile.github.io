@@ -2,7 +2,8 @@ import * as T from "./engine.js";
 import { makeCat, makeGround, makeRiverbank, makeRod, riverZ } from "./landscape.js";
 import { mistOnSolid } from "./atmosphere.js";
 import { makeRiver, waterfallMaterial } from "./water.js";
-import { extendCliff, makeValley } from "./valley.js";
+import { extendCliff } from "./valley.js";
+import { makeCameraBounds } from "./camera-bounds.js";
 
 const canvas = document.querySelector("#landscape");
 const status = document.querySelector("#scene-status");
@@ -21,12 +22,12 @@ async function openScene() {
   const camera = new T.PerspectiveCamera(46, 1, 0.08, 250);
   const orbit = new T.OrbitControls(camera, canvas);
   orbit.minDistance = 1;
-  orbit.maxDistance = 72;
+  orbit.maxDistance = 48;
   orbit.maxPolarAngle = Math.PI * 0.49;
   const narrowScreen = matchMedia("(max-width: 700px)").matches;
-  scene.add(new T.AmbientLight(0xe0eaf0, .85));
-  const sun = new T.DirectionalLight(0xffe4b9, 2.15);
-  sun.position.set(14,24,16);
+  scene.add(new T.AmbientLight(0xe3eaf0, .63));
+  const sun = new T.DirectionalLight(0xffedcc, 1.9);
+  sun.position.set(-3,24,21);
   sun.castShadow = true;
   const shadowSize = narrowScreen ? 512 : 1024;
   sun.shadow.mapSize.set(shadowSize,shadowSize);
@@ -35,7 +36,7 @@ async function openScene() {
   sun.shadow.normalBias = .045;
   sun.shadow.bias = -.00035;
   scene.add(sun);
-  const skyLight = new T.DirectionalLight(0xaacde2,.72);
+  const skyLight = new T.DirectionalLight(0xc2d4df,.66);
   skyLight.position.set(-6,9,-7);
   scene.add(skyLight);
   const air = {sceneTime:{value:0},mistDensity:{value:0}};
@@ -63,18 +64,28 @@ async function openScene() {
   ]);
   scene.background = sky;
   scene.environment = sky;
-  scene.environmentIntensity = .32;
-  scene.add(makeGround(grass), makeRiverbank(), makeCat(), makeRod());
+  scene.environmentIntensity = .65;
+  let rock;
+  mountain.traverse(node => { if (node.isMesh) rock = node.material.map; });
+  scene.add(makeGround(grass,rock), makeRiverbank(rock), makeCat(), makeRod());
+  const materials = new Set();
   scene.traverse(object => {
     if (!object.isMesh) return;
     object.castShadow = true;
     object.receiveShadow = true;
     const mats = Array.isArray(object.material) ? object.material : [object.material];
-    for (const mat of mats) mistOnSolid(mat,air);
+    for (const mat of mats) materials.add(mat);
   });
-  const ridge = makeValley();
-  mistOnSolid(ridge.material,air);
-  scene.add(extendCliff(mountain),ridge);
+  const anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  for (const material of materials) {
+    for (const map of [material.map, material.normalMap, material.roughnessMap]) {
+      if (map) map.anisotropy = anisotropy;
+    }
+    mistOnSolid(material,air);
+  }
+  const cliff = extendCliff(mountain);
+  scene.add(cliff);
+  const bounds = makeCameraBounds([mountain,cliff]);
   const water = makeRiver(flowMap,normal,air,narrowScreen ? 256 : 512);
   scene.add(water);
   function setMist() { air.mistDensity.value = mistInput.valueAsNumber/100; }
@@ -112,7 +123,7 @@ async function openScene() {
       camera.position.set(11.8, 10.0, -4.0);
     } else {
       orbit.target.set(-1.8, 4.0, -1.8);
-      camera.position.set(22.5, 10.0, 13.5);
+      camera.position.set(19.2, 9.7, 15.0);
     }
     orbit.update();
     requestDraw();
@@ -123,8 +134,9 @@ async function openScene() {
     previous = now;
     elapsed += delta;
     // Follow the bend on a continuous loop so the ride can turn at either end.
-    const phase = elapsed*.135-.18, x = 16.6*Math.sin(phase);
-    const dx = 16.6*Math.cos(phase), dz = dx*Math.cos(.2*x)-1.3*Math.sin(phase);
+    // Turn in the plunge pool, before the river runs under the cliff mesh.
+    const phase = elapsed*.19-.75, x = 5+11.5*Math.sin(phase);
+    const dx = 11.5*Math.cos(phase), dz = dx*Math.cos(.2*x)-1.3*Math.sin(phase);
     boat.position.set(x, 0.43 + .035*Math.sin(elapsed*2.1), riverZ(x)+1.3*Math.cos(phase));
     boat.rotation.y = Math.atan2(dx,dz);
     wheel.rotation.set(-Math.PI / 30, Math.PI / 5.3, 0);
@@ -136,10 +148,12 @@ async function openScene() {
     if (cameraChoice.value === "boat") {
       boatOffset.set(0, 1.8, -0.8).applyQuaternion(boat.quaternion);
       camera.position.copy(boat.position).add(boatOffset);
+      bounds.containEye(camera.position);
       boatOffset.set(0, 1.6, 7).applyQuaternion(boat.quaternion);
       camera.lookAt(boatOffset.add(boat.position));
     } else {
       orbit.update();
+      bounds.containOrbit(camera,orbit.target);
     }
     renderer.render(scene, camera);
     if (playing) requestDraw();
@@ -169,7 +183,7 @@ async function openScene() {
     event.preventDefault();
     const offset = camera.position.clone().sub(orbit.target);
     if (["+", "=", "-"].includes(event.key)) {
-      offset.setLength(T.MathUtils.clamp(offset.length() * (event.key === "-" ? 1.15 : 1 / 1.15), 1, 72));
+      offset.setLength(T.MathUtils.clamp(offset.length() * (event.key === "-" ? 1.15 : 1 / 1.15), orbit.minDistance, orbit.maxDistance));
     } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
       offset.y = T.MathUtils.clamp(offset.y + (event.key === "ArrowUp" ? 1 : -1), 0.2, 65);
     } else {
