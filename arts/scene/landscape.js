@@ -1,74 +1,132 @@
 import * as T from "./engine.js";
-
-// The riverbed and the boat use the same centerline as the original scene.
 export function riverZ(x) {
   return 5 * Math.sin(0.2 * x);
 }
-
+function bankDistance(x, z) {
+  const offset = z - riverZ(x);
+  // The wheel occupies a small inlet on the mill side of the channel.
+  return Math.abs(offset) - (offset > 0 ? 1.85 * Math.exp(-.055 * (x + 6) ** 2) : 0);
+}
+function groundHeight(x, z) {
+  const bank = bankDistance(x, z);
+  const slope = T.MathUtils.smoothstep(bank, 1.0, 6.8);
+  const field = T.MathUtils.smoothstep(bank, 4.7, 9);
+  const undulation = .26 * Math.sin(.3 * x + .18 * z) + .18 * Math.sin(.47 * z - .17 * x);
+  return -.72 + 2.12 * slope + field * (undulation + .07 * Math.sin(2.1 * x) * Math.cos(1.6 * z));
+}
 export function makeGround(grass) {
-  const geometry = new T.PlaneGeometry(40, 40, 100, 100);
+  const geometry = new T.PlaneGeometry(64, 60, 152, 144);
   geometry.rotateX(-Math.PI / 2);
-  const points = geometry.attributes.position;
-  const colors = new Float32Array(points.count * 3);
-  const green = new T.Color(0x228b22);
-  const earth = new T.Color(0x8b4513);
-  for (let i = 0; i < points.count; i++) {
-    const x = points.getX(i);
-    const z = points.getZ(i);
-    const distance = Math.abs(z - riverZ(x));
-    let height, color;
-    if (distance < 6) {
-      const slope = 0.5 + 0.5 * Math.cos(Math.PI * distance / 6);
-      height = slope < 0.05 ? 0 : -1.5 * slope;
-      color = earth;
-    } else if (Math.abs(x) > 19.5 || Math.abs(z) > 19.5) {
-      height = -2;
-      color = earth;
-    } else {
-      height = Math.max(0, 0.8 * Math.sin(0.2 * x) * Math.cos(0.2 * z) + 0.3 * Math.random());
-      color = green;
-    }
-    points.setY(i, height);
-    color.toArray(colors, i * 3);
+  const positions = geometry.attributes.position;
+  const colors = new Float32Array(positions.count * 3);
+  const silt = new T.Color(0x79725a);
+  const gravel = new T.Color(0xb4a086);
+  const meadow = new T.Color(0x94a268);
+  const color = new T.Color();
+  for (let i = 0; i < positions.count; i++) {
+    // Keep the dense grid around the mill and stretch its outer rows to the hills.
+    const ox = positions.getX(i),
+      oz = positions.getZ(i);
+    const x = ox + Math.sign(ox) * 2 * Math.max(0, Math.abs(ox) - 20);
+    const z = oz + Math.sign(oz) * 1.5 * Math.max(0, Math.abs(oz) - 20);
+    positions.setX(i, x);
+    positions.setZ(i, z);
+    const bank = bankDistance(x, z);
+    positions.setY(i, groundHeight(x, z));
+    color.copy(silt).lerp(gravel, T.MathUtils.smoothstep(bank, 2.2, 5.2));
+    color.lerp(meadow, T.MathUtils.smoothstep(bank + .24 * Math.sin(x * 1.8), 4.7, 6.5));
+    const pathX = 7.4 - .22 * (z + 5.5) + .3 * Math.sin(.72 * z);
+    const path = (1 - T.MathUtils.smoothstep(Math.abs(x - pathX), .35, 1.15)) * T.MathUtils.smoothstep(z, -7.5, -5.4) * (1 - T.MathUtils.smoothstep(z, -.7, .8));
+    color.lerp(gravel, path * .86);
+    color.multiplyScalar(.92 + .08 * Math.sin(x * .8 + Math.cos(z * .6))).toArray(colors, i * 3);
   }
   geometry.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
   geometry.computeVertexNormals();
   grass.wrapS = grass.wrapT = T.RepeatWrapping;
-  const material = new T.ShaderMaterial({
-    vertexColors: true, side: T.DoubleSide, uniforms: { grass: { value: grass } },
-    vertexShader: `varying vec2 vUv; varying vec3 vColor;
-      void main() { vUv = uv * 3.; vColor = color; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
-    fragmentShader: `uniform sampler2D grass; varying vec2 vUv; varying vec3 vColor;
-      void main() { gl_FragColor = vec4(vColor * texture2D(grass, vUv).rgb + .2, 1.); }`
-  });
-  const ground = new T.Mesh(geometry, material);
-  ground.position.y = 1;
+  grass.repeat.set(6, 6);
+  const ground = new T.Mesh(geometry, new T.MeshStandardMaterial({
+    map: grass,
+    vertexColors: true,
+    roughness: .96
+  }));
+  ground.receiveShadow = true;
   return ground;
 }
 
-export function makeMist(texture, capacity) {
-  const rest = new Float32Array(capacity * 3);
-  const phases = new Float32Array(rest.length);
-  for (let i = 0; i < capacity; i++) {
-    rest.set([(Math.random() - 0.5) * 40, 4.1 + 10 * Math.random(), (Math.random() - 0.5) * 40], i * 3);
+// Bake stones and individual reed blades into one small mesh. All views see the
+// same bank, and adding a clump costs no additional draw call.
+export function makeRiverbank() {
+  let state = 5109;
+  function random() {
+    state = Math.imul(1664525, state) + 1013904223 >>> 0;
+    return state / 4294967296;
   }
-  for (let i = 0; i < phases.length; i++) phases[i] = Math.random() * 2 * Math.PI;
-  const geometry = new T.BufferGeometry();
-  const position = new T.Float32BufferAttribute(rest, 3);
-  geometry.setAttribute("position", position);
-  const object = new T.Points(geometry, new T.PointsMaterial({
-    map: texture, size: 8, opacity: 0.18, alphaTest: 0.005,
-    transparent: true, depthWrite: false, blending: T.AdditiveBlending
-  }));
-  return {
-    object,
-    step(time) {
-      for (let i = 0; i < geometry.drawRange.count * 3; i++) {
-        position.array[i] = rest[i] + 0.5 * Math.sin(time * 0.5 + phases[i]);
+  const points = [],
+    colors = [],
+    indices = [];
+  function vertex(x, y, z, color) {
+    points.push(x, y, z);
+    colors.push(color.r, color.g, color.b);
+    return points.length / 3 - 1;
+  }
+  for (let i = 0; i < 160; i++) {
+    const x = random() * 38 - 19,
+      side = random() < .5 ? -1 : 1;
+    const z = riverZ(x) + side * (3.7 + random() * 3.8);
+    const y = groundHeight(x, z);
+    const radius = .075 + random() ** 2 * .49;
+    const tone = new T.Color().setHSL(.11 + random() * .06, .12, .12 + random() * .15);
+    const elongation = .7 + random() * .85;
+    const rings = [];
+    for (let row = 0; row < 3; row++) {
+      const ring = [];
+      for (let k = 0; k < 7; k++) {
+        const angle = 2 * Math.PI * k / 7 + .15 * row;
+        const r = radius * (row === 2 ? .53 : 1) * (.86 + random() * .24);
+        ring.push(vertex(x + elongation * Math.cos(angle) * r, y + radius * [-.45, .09, .42][row], z + .76 * Math.sin(angle) * r, tone));
       }
-      position.needsUpdate = true;
+      rings.push(ring);
     }
-  };
+    for (let k = 0; k < 7; k++) {
+      const next = (k + 1) % 7;
+      for (let j = 0; j < 2; j++) indices.push(rings[j][k], rings[j + 1][k], rings[j][next], rings[j][next], rings[j + 1][k], rings[j + 1][next]);
+      if (k > 0 && k < 6) indices.push(rings[2][0], rings[2][k + 1], rings[2][k]);
+    }
+  }
+  for (let clump = 0; clump < 78; clump++) {
+    const cx = -18 + 36 * random(),
+      cz = riverZ(cx) + (random() < .5 ? -1 : 1) * (4.8 + 1.85 * random());
+    for (let blade = 0; blade < 14; blade++) {
+      const x = cx + (random() - .5) * .86,
+        z = cz + (random() - .5) * .86,
+        y = groundHeight(x, z) - .04;
+      const angle = random() * 2 * Math.PI,
+        dx = Math.cos(angle),
+        dz = Math.sin(angle);
+      const h = .29 + random() * .7,
+        w = .024 + random() * .027;
+      const color = new T.Color().setHSL(.19 + random() * .038, .31, .23 + random() * .12);
+      const tipColor = color.clone().lerp(new T.Color(0xd3bb74), .45);
+      const a = vertex(x + dz * w, y, z - dx * w, color),
+        b = vertex(x - dz * w, y, z + dx * w, color);
+      const c = vertex(x + .13 * dx + dz * w * .52, y + h * .65, z + .13 * dz - dx * w * .52, tipColor);
+      const d = vertex(x + .13 * dx - dz * w * .52, y + h * .65, z + .13 * dz + dx * w * .52, tipColor);
+      const tip = vertex(x + dx * h * .55, y + h, z + dz * h * .55, tipColor);
+      indices.push(a, b, c, b, d, c, c, d, tip);
+    }
+  }
+  const geometry = new T.BufferGeometry();
+  geometry.setAttribute("position", new T.Float32BufferAttribute(points, 3));
+  geometry.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  const bank = new T.Mesh(geometry, new T.MeshStandardMaterial({
+    vertexColors: true,
+    side: T.DoubleSide,
+    roughness: .91
+  }));
+  bank.receiveShadow = true;
+  return bank;
 }
 
 export function makeCat() {

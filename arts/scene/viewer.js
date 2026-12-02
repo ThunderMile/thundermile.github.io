@@ -1,5 +1,8 @@
 import * as T from "./engine.js";
-import { makeCat, makeGround, makeMist, makeRod, riverZ } from "./landscape.js";
+import { makeCat, makeGround, makeRiverbank, makeRod, riverZ } from "./landscape.js";
+import { mistOnSolid } from "./atmosphere.js";
+import { makeRiver, waterfallMaterial } from "./water.js";
+import { extendCliff, makeValley } from "./valley.js";
 
 const canvas = document.querySelector("#landscape");
 const status = document.querySelector("#scene-status");
@@ -13,20 +16,29 @@ const directory = new URL("./", import.meta.url).href;
 async function openScene() {
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: "low-power" });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+  renderer.shadowMap.enabled = true;
   const scene = new T.Scene();
   const camera = new T.PerspectiveCamera(46, 1, 0.08, 250);
   const orbit = new T.OrbitControls(camera, canvas);
   orbit.minDistance = 1;
   orbit.maxDistance = 72;
   orbit.maxPolarAngle = Math.PI * 0.49;
-  scene.add(new T.AmbientLight(0xffffff, 0.5));
-  for (const [color, intensity, x, y, z] of [
-    [0xfff0c0, 0.75, 1, 1, -0.4], [0xc0f0ff, 0.75, -1, 1, -0.4], [0xffc0ff, 0.25, 0, -1, 0.1]
-  ]) {
-    const light = new T.DirectionalLight(color, intensity);
-    light.position.set(x, y, z);
-    scene.add(light);
-  }
+  const narrowScreen = matchMedia("(max-width: 700px)").matches;
+  scene.add(new T.AmbientLight(0xe0eaf0, .85));
+  const sun = new T.DirectionalLight(0xffe4b9, 2.15);
+  sun.position.set(14,24,16);
+  sun.castShadow = true;
+  const shadowSize = narrowScreen ? 512 : 1024;
+  sun.shadow.mapSize.set(shadowSize,shadowSize);
+  Object.assign(sun.shadow.camera,{left:-24,right:24,top:24,bottom:-24,near:.5,far:76});
+  sun.shadow.camera.updateProjectionMatrix();
+  sun.shadow.normalBias = .045;
+  sun.shadow.bias = -.00035;
+  scene.add(sun);
+  const skyLight = new T.DirectionalLight(0xaacde2,.72);
+  skyLight.position.set(-6,9,-7);
+  scene.add(skyLight);
+  const air = {sceneTime:{value:0},mistDensity:{value:0}};
 
   const images = new T.TextureLoader().setPath(directory);
   const models = new T.GLTFLoader().setPath(directory);
@@ -41,47 +53,47 @@ async function openScene() {
     scene.add(group);
     return group;
   }
-  const [sky, grass, mistMap, flowMap, normal, boat, wheel, falls] = await Promise.all([
+  const [sky, grass, flowMap, normal, boat, wheel, falls, mountain] = await Promise.all([
     new T.CubeTextureLoader().setPath(directory).loadAsync(["px", "nx", "py", "ny", "pz", "nz"].map(face => face + ".webp")),
-    ...["grass.webp", "mist.webp", "flow.webp", "water-normal.webp"].map(name => images.loadAsync(name)),
-    place("boat", -3, 0.4, 0, 3), place("waterwheel", -6, 8.1, 6, 1),
+    ...["grass.webp", "flow.webp", "water-normal.webp"].map(name => images.loadAsync(name)),
+    place("boat", -3, 0.4, 0, 3), place("waterwheel", -6, 6.25, 1.5, 1),
     place("waterfall", -10, -9.2, -3, 10, -Math.PI / 12),
-    place("mountain", -18, -5, 0, 5), place("struct", -8.5, 4.5, 7.5, 1.45, Math.PI / 6),
-    place("hut", 8, 1.2, -10, 0.3)
+    place("mountain", -18, -5, 0, 5), place("struct", -8.5, 2.65, 3, 1.45, Math.PI / 6),
+    place("hut", 8, 1.44, -10, 0.3)
   ]);
   scene.background = sky;
-  const base = new T.Mesh(new T.BoxGeometry(40, 0.2, 40), new T.MeshStandardMaterial({ color: "darkgreen", roughness: 0.9 }));
-  base.position.y = -0.1;
-  scene.add(base);
-  scene.add(makeGround(grass), makeCat(), makeRod());
-  const water = new T.Water(new T.PlaneGeometry(40, 20), {
-    scale: 2, textureWidth: 512, textureHeight: 512, flowSpeed: 0.03, reflectivity: 0.2,
-    flowMap, normalMap0: normal, normalMap1: normal
+  scene.environment = sky;
+  scene.environmentIntensity = .32;
+  scene.add(makeGround(grass), makeRiverbank(), makeCat(), makeRod());
+  scene.traverse(object => {
+    if (!object.isMesh) return;
+    object.castShadow = true;
+    object.receiveShadow = true;
+    const mats = Array.isArray(object.material) ? object.material : [object.material];
+    for (const mat of mats) mistOnSolid(mat,air);
   });
-  water.rotation.x = -Math.PI / 2;
-  water.position.y = 0.5;
+  const ridge = makeValley();
+  mistOnSolid(ridge.material,air);
+  scene.add(extendCliff(mountain),ridge);
+  const water = makeRiver(flowMap,normal,air,narrowScreen ? 256 : 512);
   scene.add(water);
-  const mist = makeMist(mistMap, Number(mistInput.max));
-  function setMist() { mist.object.geometry.setDrawRange(0, mistInput.valueAsNumber); }
+  function setMist() { air.mistDensity.value = mistInput.valueAsNumber/100; }
   setMist();
   mistInput.addEventListener("input", setMist);
-  scene.add(mist.object);
 
   const video = document.createElement("video");
   video.muted = video.loop = video.playsInline = true;
   video.preload = "auto";
   video.src = directory + "waterfall.mp4";
-  const film = new T.VideoTexture(video);
-  film.flipY = false;
-  const spray = new T.ShaderMaterial({
-    uniforms: { film: { value: film } }, transparent: true,
-    vertexShader: `varying vec2 vUv; void main(){vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);}`,
-    fragmentShader: `uniform sampler2D film; varying vec2 vUv; void main(){
-      vec3 rgb = texture2D(film, vUv).rgb; if(dot(rgb, vec3(.299,.587,.114)) < .3) discard;
-      gl_FragColor = vec4(rgb, 1.); }`
-  });
+  const spray = waterfallMaterial(video,air);
   falls.scale.y *= 1.31;
-  falls.traverse(child => { if (child.isMesh) { child.material.dispose(); child.material = spray; } });
+  falls.traverse(child => {
+    if (!child.isMesh) return;
+    child.material.dispose();
+    child.material = spray;
+    child.castShadow = false;
+    child.renderOrder = 2;
+  });
 
   let playing = !matchMedia("(prefers-reduced-motion: reduce)").matches;
   let inView = true;
@@ -96,11 +108,11 @@ async function openScene() {
   function resetView() {
     orbit.enabled = cameraChoice.value !== "boat";
     if (cameraChoice.value === "wheel") {
-      orbit.target.set(-7, 6, 6);
-      camera.position.set(5, 11, 17);
+      orbit.target.set(-6.5, 5.4, 2.0);
+      camera.position.set(11.8, 10.0, -4.0);
     } else {
-      orbit.target.set(-4, 4.4, 0.5);
-      camera.position.set(20, 9.3, 14.5);
+      orbit.target.set(-1.8, 4.0, -1.8);
+      camera.position.set(22.5, 10.0, 13.5);
     }
     orbit.update();
     requestDraw();
@@ -110,12 +122,16 @@ async function openScene() {
     const delta = previous === null || !playing ? 0 : Math.min((now - previous) / 1000, 0.1);
     previous = now;
     elapsed += delta;
-    const x = (15 + elapsed * 3) % 36 - 18;
-    boat.position.set(x, 0.4, riverZ(x));
-    boat.rotation.y = Math.PI / 2 - Math.atan2(riverZ(x + 0.1) - riverZ(x), 0.1);
+    // Follow the bend on a continuous loop so the ride can turn at either end.
+    const phase = elapsed*.135-.18, x = 16.6*Math.sin(phase);
+    const dx = 16.6*Math.cos(phase), dz = dx*Math.cos(.2*x)-1.3*Math.sin(phase);
+    boat.position.set(x, 0.43 + .035*Math.sin(elapsed*2.1), riverZ(x)+1.3*Math.cos(phase));
+    boat.rotation.y = Math.atan2(dx,dz);
     wheel.rotation.set(-Math.PI / 30, Math.PI / 5.3, 0);
     wheel.rotateX(-0.5 * elapsed);
-    mist.step(elapsed);
+    air.sceneTime.value = elapsed;
+    water.material.uniforms.boatXZ.value.set(x,boat.position.z);
+    water.material.uniforms.boatHeading.value.set(dx,dz).normalize();
     water.flowDelta = delta;
     if (cameraChoice.value === "boat") {
       boatOffset.set(0, 1.8, -0.8).applyQuaternion(boat.quaternion);
@@ -176,6 +192,7 @@ async function openScene() {
     const { width, height } = canvas.getBoundingClientRect();
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
+    camera.fov = T.MathUtils.radToDeg(2*Math.atan(Math.tan(T.MathUtils.degToRad(23))*Math.min(1.47,Math.max(1,1.78/camera.aspect))));
     camera.updateProjectionMatrix();
     requestDraw();
   }
