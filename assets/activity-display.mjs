@@ -25,7 +25,7 @@ export function heartAt(sample, now) {
 
 export function heartAge(measuredAt, now) {
   const minutes = Math.floor((now - measuredAt) / 60_000);
-  return minutes < 1 ? "measured just now" : `measured ${minutes} min ago`;
+  return minutes < 1 ? "just now" : `${minutes} min ago`;
 }
 
 export function musicLine(music, now, recentQQMusic) {

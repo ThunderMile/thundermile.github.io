@@ -1,6 +1,6 @@
 import { statusUrl, schedule } from "./profile-config.mjs?v=20261124";
 import { scheduledClass } from "./schedule.mjs?v=20261124";
-import { bedtimeLine, heartAge, heartAt, lastSleepLines, lastUpdateLine, musicLine, sleepObservation, workoutLine } from "./activity-display.mjs?v=20261201";
+import { bedtimeLine, heartAge, heartAt, lastSleepLines, lastUpdateLine, musicLine, sleepObservation, workoutLine } from "./activity-display.mjs?v=20261201-2";
 
 const byId = id => document.getElementById(id);
 const canvas = byId("character");

@@ -135,7 +135,7 @@ test("heart samples retain the original measured-at time across mode switches, r
   rows.heart.expiresAt = base - 18 * 60_000; // A persisted row from the previous lifetime.
   const delayed = heartAt(status(0).heart, base);
   assert.equal(delayed.expiresAt, base + 82 * 60_000);
-  assert.equal(heartAge(delayed.measuredAt, base), "measured 38 min ago");
+  assert.equal(heartAge(delayed.measuredAt, base), "38 min ago");
   send("workout", "start", 1000, { kind: "running" });
   send("heart", "reading", 2000, { bpm: 148, measuredAt: iso(1800) });
   const fresh = status(2200).heart;
@@ -145,6 +145,7 @@ test("heart samples retain the original measured-at time across mode switches, r
   assert.equal(fresh.expiresAt, expiry);
   assert.equal(status(2200).lastUpdatedAt, fresh.measuredAt);
   assert.equal(heartAt(fresh, base + 2200).bpm, 148);
+  assert.equal(heartAge(fresh.measuredAt, base + 2200), "just now");
   assert.equal(send("heart", "reading", 20_000, { bpm: 99, measuredAt: iso(1700) }), false);
   assert.equal(send("heart", "reading", 40_000, { bpm: 148, measuredAt: iso(1800) }), false);
   send("riot", "start", 40_000, { game: "VALORANT" });
@@ -155,7 +156,7 @@ test("heart samples retain the original measured-at time across mode switches, r
   assert.equal(status(61_800).heart.expiresAt, expiry);
   assert.equal(status(61_800).heart.receivedAt, fresh.receivedAt);
   assert.equal(heartAt(fresh, expiry - 1), fresh);
-  assert.equal(heartAge(fresh.measuredAt, expiry - 1), "measured 119 min ago");
+  assert.equal(heartAge(fresh.measuredAt, expiry - 1), "119 min ago");
   assert.equal(heartAt(fresh, expiry), null);
   assert.equal(heartAt({ ...fresh, expiresAt: expiry + 60_000 }, expiry), null);
   assert.equal(status(expiry).heart, null);

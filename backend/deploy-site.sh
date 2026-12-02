@@ -3,6 +3,7 @@ set -eu
 
 preview=false
 dry_run=false
+worker_name=thundermile-portfolio
 for argument in "$@"; do
   case "$argument" in
     --preview) preview=true ;;
@@ -21,6 +22,7 @@ git -C "$repo" archive "$revision" index.html assets experience projects > "$sta
 tar -xf "$staging/site.tar" -C "$staging/public"
 
 if [ "$preview" = true ]; then
+  worker_name=thundermile-portfolio-preview
   mkdir "$staging/public/arts"
   git -C "$repo" show "$revision:backend/arts-preview.html.in" > "$staging/public/arts/index.html"
   for file in index.html experience/index.html projects/index.html projects/widefield-assembly/index.html projects/classnote-live/index.html; do
@@ -29,9 +31,9 @@ if [ "$preview" = true ]; then
   done
 fi
 
-cat > "$staging/wrangler.json" <<'JSON'
+cat > "$staging/wrangler.json" <<JSON
 {
-  "name": "thundermile-portfolio",
+  "name": "$worker_name",
   "compatibility_date": "2026-12-01",
   "workers_dev": true,
   "preview_urls": false,
