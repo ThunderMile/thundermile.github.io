@@ -4,11 +4,30 @@ The [portfolio homepage](https://thundermile.dev/) and [GitHub Pages copy](https
 
 ## Apple Watch Workout automations
 
-Start and end workouts in Apple's built-in **Workout** app. Apple Fitness records them as usual. The supported way to supply the active workout type to the site is a Shortcuts trigger filtered by type and a preset on the Health Preview action. HealthKit's session recovery and mirroring apply to an app's own workout sessions. [Apple workout recovery](https://developer.apple.com/documentation/healthkit/hkhealthstore/recoveractiveworkoutsession(completion:)) · [Apple Watch Workout triggers](https://support.apple.com/guide/shortcuts/event-triggers-apd932ff833f/ios)
+Start and end workouts in Apple's built-in **Workout** app. Apple Fitness records them as usual. The iPhone uses a Shortcuts trigger filtered by type. HealthKit's session recovery and mirroring apply to an app's own workout sessions. [Apple workout recovery](https://developer.apple.com/documentation/healthkit/hkhealthstore/recoveractiveworkoutsession(completion:)) · [Apple Watch Workout triggers](https://support.apple.com/en-by/guide/shortcuts/apd932ff833f/10.0/ios/27)
+
+### Native Shortcuts without an app install
+
+Each shortcut uses **Current Date → Format Date** (ISO 8601, include time) **→ URL → Get Contents of URL**. Use the production POST settings below. Set `at` to the **Formatted Date** variable, including its time zone. The automation belongs to the iPhone and runs independently of the Mac and Health Preview signing profile. Keep the shortcuts private. Their editable headers contain a credential.
+
+| Trigger | JSON fields in addition to `at` |
+|---|---|
+| Running starts | `source=workout`, `action=start`, `kind=running` |
+| Traditional or Functional Strength Training starts | `source=workout`, `action=start`, `kind=strength` |
+| Badminton or Jump Rope starts, separate triggers | `source=workout`, `action=start`, `kind=badminton` or `kind=jump_rope` |
+| Any workout starts | `source=workout`, `action=start`, `kind=workout` |
+| Any workout ends | `source=workout`, `action=end` |
+| Sleep Focus turns on or off, separate triggers | `source=bedtime`, `action=start` or `action=end` |
+
+Use an independent random 24-byte token encoded as 48 lowercase hexadecimal characters. Store only its lowercase SHA-256 digest (hash the token text without a newline) in the Worker secret `SHORTCUT_TOKEN_SHA256`. Prefix the digest with `check:` during setup. In that mode the Worker validates the event in memory and returns `checked: true` and `applied: false` without contacting the live status store. Run each shortcut once, allow access to the status Worker, check the event and review **Info → Privacy → Allow Running When Locked**. Remove the prefix from the secret to enable writes. Disable redundant versions of the same trigger, retaining the old shortcuts for rollback. The scoped key cannot post health summaries, heart rate, location, music or gaming events. The original app and legacy tokens work independently.
+
+Sleep Focus reports the bedtime signal. Measured sleep and heart rate still require an authorized reader. These event shortcuts have no offline queue. [Apple automation settings](https://support.apple.com/en-om/guide/shortcuts/apdfbdbd7123/10.0/ios/27)
+
+### Optional Health Preview actions
 
 1. In iPhone **Shortcuts → Automation**, tap **+** and add the **Apple Watch Workout** trigger from the **Automation** category. Set the workout type and **Is Started**. Leave **Automation** on in the trigger's expanded settings, or select **Run Immediately** if your iOS version offers that option.
 2. Add the **Health Preview → Start Workout** action and tap its type parameter to select the preset below. Save and repeat for each additional type. Where needed, use the shortcut's **Info → Privacy → Allow Running When Locked**. [Apple's automation setup](https://support.apple.com/guide/shortcuts/add-automations-apdfbdbd7123/ios)
-3. Reuse **Local Run** for **Running** and **Local End** for **Any Workout → Is Ended → Health Preview → End Workout**. Those shortcuts use the origin and token saved in Health Preview. Keep the existing **Running-web** setup until you have confirmed a native Watch start and end on the public page.
+3. **Local Run** for **Running** and **Local End** for **Any Workout → Is Ended → Health Preview → End Workout** use the origin and token saved in Health Preview. Avoid running these alongside the direct POST equivalents.
 
 | Watch trigger filter | Health Preview preset |
 |---|---|
@@ -33,6 +52,16 @@ The production destination is `https://mile-portfolio-status.thundermile.workers
 Supported kinds are `running`, `swimming`, `strength`, `jump_rope`, `badminton` and `workout`. An accepted event returns `{"applied":true}`. A duplicate or older event returns `{"applied":false}`.
 
 ## iPhone Health Preview
+
+To restore the app project on another Mac, install Xcode and use a separate macOS user account on a shared computer. Clone the repository or pull the existing checkout, then open the shared scheme.
+
+```sh
+git clone https://github.com/ThunderMile/thundermile.github.io.git
+cd thundermile.github.io
+open devices/HealthPreview.xcodeproj
+```
+
+In **Xcode → Settings → Accounts**, use the original developer's Apple Account. Select the iPhone, **HealthPreview** scheme and the same team under **Signing & Capabilities**, with automatic signing. Keep the bundle ID `io.github.thundermile.HealthPreview`. Install over the existing app to retain its data. Check the saved backend before entering anything again. Git contains the project, shared scheme and tests. Store signing keys and tokens privately, and keep personal automations on the iPhone. An Xcode development build still needs a valid profile even when the independent shortcuts work.
 
 Open `devices/HealthPreview.xcodeproj` in Xcode and select the `HealthPreview` scheme. In **Health Preview → Sync Settings**, save the HTTPS Worker origin and the private write token. The iPhone stores both in Keychain.
 
