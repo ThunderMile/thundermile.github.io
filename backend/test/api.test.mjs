@@ -1,11 +1,51 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { mkdtemp, mkdir, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Miniflare, createFetchMock } from "miniflare";
 import { setTimeout as delay } from "node:timers/promises";
+
+test("native Shortcuts can check without publishing and only write workout and bedtime transitions", async () => {
+  const token = randomBytes(24).toString("hex");
+  const hash = createHash("sha256").update(token).digest("hex");
+  const src = fileURLToPath(new URL("../src/", import.meta.url));
+  const options = { modules: true, modulesRoot: src, scriptPath: join(src, "worker.mjs"), host: "127.0.0.1",
+    compatibilityDate: "2026-03-01", durableObjects: { ROOM: { className: "StatusRoom", useSQLite: true } },
+    bindings: { SHORTCUT_TOKEN_SHA256: "check:" + hash, PUBLIC_HEART_RATE: "true" } };
+  const runtime = new Miniflare(options);
+  const read = async () => (await runtime.dispatchFetch("http://local/api/status")).json();
+  const post = (data, key = token, path = "/api/events") => runtime.dispatchFetch("http://local" + path, {
+    method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + key },
+    body: JSON.stringify(data)
+  });
+  const now = Date.now() - 30000;
+  const iso = n => new Date(now + n).toISOString();
+  const run = { source: "workout", action: "start", at: iso(1), kind: "running" };
+  try {
+    assert.equal((await post(run, randomBytes(24).toString("hex"))).status, 401);
+    assert.equal((await post(run, hash)).status, 401);
+    assert.deepEqual(await (await post(run)).json(), { checked: true, applied: false, ...run });
+    assert.equal((await read()).activity, null);
+    assert.equal((await post({ ...run, at: "today" })).status, 400);
+    await runtime.setOptions({ ...options, bindings: { ...options.bindings, SHORTCUT_TOKEN_SHA256: hash } });
+    assert.equal((await post(run, token, "/api/health/summaries")).status, 401);
+    for (const source of ["heart", "location", "music", "last_sleep", "video", "riot", "sleep_stage"])
+      assert.equal((await post({ ...run, source })).status, 403);
+    assert.equal((await post({ ...run, action: "pause" })).status, 403);
+    assert.equal((await post({ ...run, kind: "unknown" })).status, 400);
+    assert.deepEqual(await (await post(run)).json(), { applied: true });
+    assert.equal((await read()).activity.label, "Running");
+    assert.deepEqual(await (await post({ ...run, action: "end", at: iso(2) })).json(), { applied: true });
+    assert.deepEqual(await (await post(run)).json(), { applied: false });
+    assert.equal((await read()).activity, null);
+    await post({ ...run, source: "bedtime", at: iso(3) });
+    assert.equal((await read()).activity.label, "Bedtime");
+    await post({ ...run, source: "bedtime", action: "end", at: iso(4) });
+    assert.equal((await read()).activity, null);
+  } finally { await runtime.dispose(); }
+});
 
 test("Worker authentication, concurrent source updates, restart persistence and public redaction", async () => {
   const base = fileURLToPath(new URL("../", import.meta.url));
