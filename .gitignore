@@ -12,3 +12,9 @@ DerivedData/
 *.p12
 *.p8
 *.xcresult
+*.shortcut
+*.xcarchive
+*.ipa
+*.cer
+*.pfx
+*.key
